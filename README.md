@@ -103,10 +103,11 @@ evcc ab Version 0.316 kennt nur noch `off`, `smart` und `now`. Das Display bilde
 | Langsam | `smart` + „Immer laden" an (∞) | lädt sofort und ohne Pause mit Mindestleistung, mehr bei Sonne |
 | Schnell | `now` | volle Leistung |
 
-**Laden stoppen:** Am gewünschten Ladepunkt die separate Taste **„Laden stoppen“** unter den
-Modustasten 3 Sekunden halten. Erst wenn evcc „Aus“ meldet, zeigt das Display „Ladepunkt ist aus –
-Modus wählen“. Mit Smart, Langsam oder Schnell lässt sich das Laden wieder freigeben. Ladepläne
-richtest du weiterhin in evcc ein. Ältere evcc-Versionen werden erkannt (dann `pv` / `minpv`).
+**Laden stoppen:** Am gewünschten Ladepunkt **Smart, Langsam oder Schnell 3 Sekunden halten**.
+Das geht auch, wenn der Ladepunkt gerade auf Sonne wartet. Kurzes Antippen wählt wie bisher den
+Modus und gibt das Laden nach einem Stopp wieder frei. „Ladepunkt ist aus – Modus wählen“ erscheint
+erst, wenn evcc „Aus“ meldet. Ladepläne richtest du weiterhin in evcc ein. Ältere evcc-Versionen
+werden erkannt (dann `pv` / `minpv`).
 
 ## Technik
 
