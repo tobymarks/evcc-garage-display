@@ -11,6 +11,7 @@ static bool pressed;
 static lv_point_t point;
 static ChargeMode selected = ChargeMode::None;
 static int selectionCount;
+static int swipeDirection;
 
 uint32_t millis() { return ticks; }
 
@@ -86,6 +87,90 @@ static void testEnergyFlowOrder() {
   assert(segment("2,0 kW", ICON_SUN " 2,0 kW").x2 + 1 == segment("3,0 kW").x1);
 }
 
+static lv_area_t boundsOf(lv_obj_t* obj) {
+  assert(obj);
+  lv_area_t bounds;
+  lv_obj_get_coords(obj, &bounds);
+  return bounds;
+}
+
+static lv_obj_t* findPageDots(lv_obj_t* screen) {
+  for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
+    auto* obj = lv_obj_get_child(screen, i);
+    auto* first = lv_obj_get_child(obj, 0);
+    if (first && lv_obj_get_width(first) == 10 && lv_obj_get_height(first) == 10) return obj;
+  }
+  return nullptr;
+}
+
+static void testLoadpointLayout() {
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.co2Button = true;
+  view.limitButton = true;
+  view.pageCount = 3;
+  auto& s = view.state;
+  s.valid = s.connected = s.charging = s.hasGrid = true;
+  s.mode = ChargeMode::Smart;
+  s.vehicleSoc = 50;
+  s.socBased = true;
+  s.limitSoc = 80;
+  s.chargePower = 7500;
+  s.chargedEnergy = 3710;
+  s.chargeDuration = 1120;
+  s.sessionSolarPct = 30;
+  s.pvPower = 2000;
+  s.gridPower = 5500;
+  s.co2Limit.supported = true;
+  ui::render(view);
+  auto* screen = lv_screen_active();
+  lv_obj_update_layout(screen);
+  auto* modes = findLabel(screen, "Schnell");
+  assert(modes);
+  for (int i = 0; i < 3; ++i) modes = lv_obj_get_parent(modes);
+  auto* energy = findLabel(screen, "GELADEN");
+  assert(energy);
+  auto* tile = lv_obj_get_parent(energy);
+  auto* tiles = lv_obj_get_parent(tile);
+  auto* mid = lv_obj_get_parent(tiles);
+  assert(!lv_obj_has_flag(tiles, LV_OBJ_FLAG_HIDDEN));
+  const auto content = boundsOf(mid);
+  const auto multiModes = boundsOf(modes);
+  assert(content.y2 < multiModes.y1);
+  int bottom = content.y1 - 1;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(mid); ++i) {
+    auto* child = lv_obj_get_child(mid, i);
+    if (lv_obj_has_flag(child, LV_OBJ_FLAG_HIDDEN)) continue;
+    const auto box = boundsOf(child);
+    assert(box.y1 > bottom && box.y2 <= content.y2);
+    bottom = box.y2;
+  }
+  auto* dots = findPageDots(screen);
+  const auto dotRow = boundsOf(dots);
+  assert(!lv_obj_has_flag(dots, LV_OBJ_FLAG_HIDDEN));
+  assert(multiModes.y2 < dotRow.y1 && dotRow.y2 < 480);
+  assert(abs(dotRow.x1 + dotRow.x2 - 479) <= 1);
+  for (uint32_t i = 0; i < lv_obj_get_child_count(dots); ++i)
+    assert(lv_obj_has_flag(lv_obj_get_child(dots, i), LV_OBJ_FLAG_HIDDEN) == (i >= view.pageCount));
+
+  view.solar = true;
+  ui::render(view);
+  lv_obj_update_layout(screen);
+  assert(lv_obj_has_flag(modes, LV_OBJ_FLAG_HIDDEN));
+  assert(boundsOf(dots).y1 == dotRow.y1);
+
+  view.solar = false;
+  view.pageCount = 1;
+  s.connected = s.charging = s.hasGrid = false;
+  s.pvPower = -1;
+  ui::render(view);
+  lv_obj_update_layout(screen);
+  assert(lv_obj_has_flag(tiles, LV_OBJ_FLAG_HIDDEN));
+  assert(lv_obj_has_flag(dots, LV_OBJ_FLAG_HIDDEN));
+  assert(boundsOf(modes).y1 > multiModes.y1 && boundsOf(modes).y2 < 480);
+}
+
 int main() {
   lang::set(Lang::De);
   lv_init();
@@ -98,25 +183,29 @@ int main() {
   lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(input, readTouch);
   lv_indev_set_long_press_time(input, SETTINGS_LONG_PRESS_MS);
-  ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] {}, [](int) {});
+  ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] {},
+            [](int direction) { swipeDirection = direction; });
   testEnergyFlowOrder();
+  testLoadpointLayout();
 
   UiView view;
   view.wifiConnected = true;
   view.stale = false;
   view.state.valid = true;
   view.state.mode = ChargeMode::Smart;
-  view.pageCount = 2;
+  view.pageCount = 3;
+  view.state.connected = view.state.charging = true;
   ui::render(view);
-  auto* stop = findLabel(lv_screen_active(), "Laden stoppen · 3 s halten");
-  aimAt(stop);
-  touch(true, 200);
-  touch(false, 100);
-  assert(selectionCount == 0);
-
-  touch(true, SETTINGS_LONG_PRESS_MS + 1200);
+  auto* mode = findLabel(lv_screen_active(), "Langsam");
+  aimAt(mode);
+  touch(true, 3000);
+  assert(selectionCount == 0);  // only 2980 ms since the initial press sample
+  touch(true, 20);
+  assert(selectionCount == 1 && selected == ChargeMode::Off);
+  touch(true, 1200);
   touch(false, 100);
   assert(selectionCount == 1 && selected == ChargeMode::Off);
+  assert(!findLabel(lv_screen_active(), "Laden stoppen · 3 s halten"));
   view.pendingMode = selected;
   ui::render(view);
   assert(!findLabel(lv_screen_active(), "Ladepunkt ist aus – Modus wählen"));
@@ -127,28 +216,40 @@ int main() {
   ui::render(view);
   assert(findLabel(lv_screen_active(), "Ladepunkt ist aus – Modus wählen"));
 
+  aimAt(findLabel(lv_screen_active(), "Schnell"));
+  touch(true, 3200);
+  touch(false, 100);
+  assert(selectionCount == 1);  // holding while already Off must not resume charging
+
   aimAt(findLabel(lv_screen_active(), "Langsam"));
   touch(true, 100);
   touch(false, 100);
   assert(selectionCount == 2 && selected == ChargeMode::Slow);
 
   view.state.mode = ChargeMode::Smart;
+  view.state.charging = false;  // A paused loadpoint can also be set to Off.
   ui::render(view);
-  aimAt(stop);
+  aimAt(findLabel(lv_screen_active(), "Smart"));
+  touch(true, 3200);
+  touch(false, 100);
+  assert(selectionCount == 3 && selected == ChargeMode::Off);
+  view.state.charging = true;
+  ui::render(view);
+  aimAt(mode);
   touch(true, 300);
   ++view.page;
   ui::render(view);
-  touch(true, SETTINGS_LONG_PRESS_MS + 200);
+  touch(true, 3200);
   touch(false, 100);
-  assert(selectionCount == 2);
+  assert(selectionCount == 3);
 
-  aimAt(stop);
+  aimAt(mode);
   touch(true, 200);
-  point.x -= 80;  // Wischbewegung innerhalb der Stopptaste
-  touch(true, SETTINGS_LONG_PRESS_MS + 200);
+  point.x -= 80;  // drag into the adjacent mode, do not rearm the hold
+  touch(true, 3200);
   touch(false, 100);
-  assert(selectionCount == 2);
-  aimAt(stop);
+  assert(selectionCount == 3 && swipeDirection == 1);
+  aimAt(mode);
 
   for (int i = 0; i < 6; i++) {
     view.solar = i == 0;
@@ -158,10 +259,29 @@ int main() {
     view.state.valid = i != 4;
     view.pendingMode = i == 5 ? ChargeMode::Fast : ChargeMode::None;
     ui::render(view);
-    assert(lv_obj_has_flag(lv_obj_get_parent(stop), LV_OBJ_FLAG_HIDDEN));
-    touch(true, SETTINGS_LONG_PRESS_MS + 200);
+    touch(true, 3200);
     touch(false, 100);
-    assert(selectionCount == 2);
+    assert(selectionCount == 3);
   }
-  puts("Energy-flow layout and stop-charging touch tests passed");
+
+  view.pendingMode = ChargeMode::None;
+  ui::render(view);
+  aimAt(findLabel(lv_screen_active(), "Schnell"));
+  touch(true, 1000);
+  view.stale = true;
+  ui::render(view);
+  view.stale = false;
+  ui::render(view);
+  touch(true, 2200);
+  touch(false, 100);
+  assert(selectionCount == 3);  // recovering during a hold must not rearm Off
+
+  touch(true, 2900);
+  touch(false, 100);
+  assert(selectionCount == 4 && selected == ChargeMode::Fast);
+  touch(true, 3200);
+  touch(false, 100);
+  assert(selectionCount == 5 && selected == ChargeMode::Off);
+
+  puts("Energy-flow layout, loadpoint layout and stop-charging touch tests passed");
 }

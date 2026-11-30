@@ -63,15 +63,18 @@ static constexpr int TITLE_GAP = 16;      // Abstand des Titels zum nächsten El
 static constexpr int SEG_H = 84;
 static constexpr int SEG_Y = 480 - MARGIN - SEG_H;  // Modusumschalter unten
 static constexpr int LOADPOINT_SEG_H = 72;
-static constexpr int FOOTER_Y = 438;
-static constexpr int STOP_H = 38;
+static constexpr int LOADPOINT_SEG_BOTTOM = 16;
+static constexpr int SOLAR_DOTS_RESERVE = 12;
+static constexpr uint32_t STOP_HOLD_MS = 3000;
+static constexpr int MODE_DRAG_PX = 10;
 static constexpr int CONTENT_W = 480 - 2 * MARGIN;
 static constexpr int BAR_H = 40;   // Energiebalken wie in evcc, Werte stehen im Balken
 static constexpr int BAR_PAD = 6;  // Mindestabstand des Werts zum Rand seines Abschnitts
 static constexpr int TILE_GAP = 12;
 static constexpr int TILE_H = 64;
 static constexpr int DOT = 10;
-static constexpr int DOTS_SHIFT = 12;  // so weit rückt der Modusumschalter für die Punkte nach oben
+static constexpr int DOTS_BOTTOM = 6;
+static constexpr int DOTS_GAP = 4;
 static constexpr int BOOST_PAD_H = 12;  // Innenabstand der Akku-Anzeige als Boost-Knopf
 static constexpr int BOOST_PAD_V = 4;
 static constexpr int LIMIT_GAP = 14;  // Abstand zwischen Fahrzeug und Ladelimit
@@ -150,9 +153,12 @@ static lv_obj_t* segBg;
 static lv_obj_t* seg[3];
 static lv_obj_t* segLbl[3];
 static lv_obj_t* segSub[3];
-static lv_obj_t* btnStop;
-static lv_obj_t* lblStop;
-static bool stopPressed = false;
+static struct {
+  bool active = false;
+  bool stopArmed = false;
+  uint32_t started = 0;
+  lv_point_t origin{};
+} modePress;
 static const ChargeMode SEG_MODES[3] = {ChargeMode::Smart, ChargeMode::Slow, ChargeMode::Fast};
 // Nur Text wie in evcc, dazu eine Zeile, die sagt, was der Modus tut.
 // "Smart" heißt wie in evcc; "Langsam" ist Smart mit "Immer laden".
@@ -230,28 +236,48 @@ static void formatCountdown(char* buf, size_t len, uint32_t seconds) {
   snprintf(buf, len, "%u:%02u", (unsigned)(seconds / 60), (unsigned)(seconds % 60));
 }
 
-static void onSegment(lv_event_t* e) {
-  const intptr_t i = (intptr_t)lv_event_get_user_data(e);
-  if (modeCb) modeCb(SEG_MODES[i]);
-}
-
 static bool canStop(const UiView& v) {
   return !v.readOnly && !v.solar && v.wifiConnected && !v.stale && v.state.valid &&
-         v.pendingMode == ChargeMode::None && v.state.mode != ChargeMode::None && v.state.mode != ChargeMode::Off;
+         v.pendingMode == ChargeMode::None &&
+         v.state.mode != ChargeMode::None && v.state.mode != ChargeMode::Off;
 }
 
-static void onStop(lv_event_t* e) {
+static void onSegment(lv_event_t* e) {
   switch (lv_event_get_code(e)) {
-    case LV_EVENT_PRESSED:
-      stopPressed = canStop(lastView);
+    case LV_EVENT_PRESSED: {
+      lv_indev_t* input = lv_indev_active();
+      if (!input) break;
+      modePress.active = true;
+      modePress.stopArmed = canStop(lastView);
+      modePress.started = lv_tick_get();
+      lv_indev_get_point(input, &modePress.origin);
       break;
-    case LV_EVENT_LONG_PRESSED:
-      if (stopPressed && canStop(lastView) && modeCb) modeCb(ChargeMode::Off);
-      stopPressed = false;
+    }
+    case LV_EVENT_PRESSING: {
+      if (!modePress.active) break;
+      lv_point_t point;
+      lv_indev_get_point(lv_indev_active(), &point);
+      lv_area_t bounds;
+      lv_obj_get_coords(lv_event_get_target_obj(e), &bounds);
+      if (abs(point.x - modePress.origin.x) >= MODE_DRAG_PX ||
+          abs(point.y - modePress.origin.y) >= MODE_DRAG_PX ||
+          point.x < bounds.x1 || point.x > bounds.x2 || point.y < bounds.y1 || point.y > bounds.y2) {
+        modePress.active = false;
+      } else if (lv_tick_elaps(modePress.started) >= STOP_HOLD_MS) {
+        // Auch einen nicht verfügbaren Ladestopp verbrauchen: Loslassen ist kein Moduswechsel.
+        modePress.active = false;
+        if (modePress.stopArmed && canStop(lastView) && modeCb) modeCb(ChargeMode::Off);
+      }
       break;
+    }
+    case LV_EVENT_CLICKED: {
+      const bool tap = modePress.active && lv_tick_elaps(modePress.started) < STOP_HOLD_MS;
+      modePress.active = false;
+      if (tap && modeCb) modeCb(SEG_MODES[(intptr_t)lv_event_get_user_data(e)]);
+      break;
+    }
     case LV_EVENT_PRESS_LOST:
-    case LV_EVENT_RELEASED:
-      stopPressed = false;
+      modePress.active = false;
       break;
     default:
       break;
@@ -299,7 +325,7 @@ static void bounce(int dir) {
 }
 
 static void onGesture(lv_event_t*) {
-  stopPressed = false;
+  modePress.active = false;
   if (!hasLastView || lastView.pageCount < 2) return;
   lv_indev_t* indev = lv_indev_active();
   const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
@@ -349,6 +375,7 @@ static void openPicker(bool forCo2 = false) {
   if (!hasLastView) return;
   if (forCo2 && !canEditCo2(lastView)) return;
   pickerOpen = true;
+  modePress.active = false;
   pickerCo2 = forCo2;
   pickerEnergy = !lastView.state.socBased;
   if (forCo2) {
@@ -633,11 +660,13 @@ static void buildMain() {
   lv_obj_set_flex_flow(segBg, LV_FLEX_FLOW_ROW);
   for (int i = 0; i < 3; i++) {
     seg[i] = makeBox(segBg);
+    // Beim Ziehen nicht auf einer anderen Modustaste neu anfangen.
     lv_obj_add_flag(seg[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(seg[i], LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_set_height(seg[i], LV_PCT(100));
     lv_obj_set_style_radius(seg[i], SEG_H / 2 - 6, 0);
     lv_obj_set_style_bg_opa(seg[i], LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(seg[i], onSegment, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(seg[i], onSegment, LV_EVENT_ALL, (void*)(intptr_t)i);
     lv_obj_t* col = makeBox(seg[i]);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);  // Klicks gehen an die Taste
     lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -664,23 +693,10 @@ static void buildMain() {
   const int extra = (inner - sum) / 3;
   for (int i = 0; i < 3; i++) lv_obj_set_width(seg[i], textW[i] + extra);
 
-  // Eigene Aktion unter den Modustasten: Antippen genügt bewusst nicht.
-  btnStop = makeBox(scrMain);
-  lv_obj_set_size(btnStop, 248, STOP_H);
-  lv_obj_set_pos(btnStop, 480 - MARGIN - 248, FOOTER_Y);
-  lv_obj_set_style_radius(btnStop, STOP_H / 2, 0);
-  lv_obj_set_style_border_width(btnStop, 1, 0);
-  lv_obj_set_style_bg_opa(btnStop, LV_OPA_COVER, LV_STATE_PRESSED);
-  lv_obj_add_flag(btnStop, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(btnStop, onStop, LV_EVENT_ALL, nullptr);
-  lblStop = makeLabel(btnStop, &font_16);
-  lv_label_set_text(lblStop, tr("Laden stoppen · 3 s halten"));
-  lv_obj_center(lblStop);
-
   // Punkte unter dem Modusumschalter, nur bei mehreren Ladepunkten
   dots = makeBox(scrMain);
   lv_obj_set_size(dots, LV_SIZE_CONTENT, DOT);
-  lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -(MARGIN + DOTS_SHIFT - DOT) / 2);
+  lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -DOTS_BOTTOM);
   lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(dots, 12, 0);
   for (int i = 0; i < MAX_PAGES; i++) {
@@ -802,9 +818,6 @@ static void applyTheme() {
   }
   lv_obj_set_style_bg_color(segBg, t.box, 0);
   lv_obj_set_style_border_color(segBg, t.border, 0);
-  lv_obj_set_style_border_color(btnStop, t.border, 0);
-  lv_obj_set_style_bg_color(btnStop, t.pressed, LV_STATE_PRESSED);
-  lv_obj_set_style_text_color(lblStop, t.text, 0);
   lv_obj_set_style_text_color(lblMsgIcon, t.muted, 0);
   lv_obj_set_style_text_color(lblMsgTitle, t.text, 0);
   lv_obj_set_style_text_color(lblMsgText, t.muted, 0);
@@ -1306,16 +1319,14 @@ static void renderDots(const UiView& v) {
   const Theme& t = *theme;
   const bool multi = v.pageCount > 1;
   setVisible(dots, multi);
-  const int segY = SEG_Y - (multi ? DOTS_SHIFT : 0);
-  lv_obj_set_y(segBg, SEG_Y - DOTS_SHIFT);
+  const int solarBottom = 480 - MARGIN - (multi ? SOLAR_DOTS_RESERVE : 0);
+  const int footer = multi ? DOTS_BOTTOM + DOT + DOTS_GAP : LOADPOINT_SEG_BOTTOM;
+  const int loadpointSegY = 480 - footer - LOADPOINT_SEG_H;
+  lv_obj_set_y(segBg, loadpointSegY);
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
-  if (v.solar)
-    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -(MARGIN + DOTS_SHIFT - DOT) / 2);
-  else
-    lv_obj_align(dots, LV_ALIGN_TOP_LEFT, MARGIN, FOOTER_Y + (STOP_H - DOT) / 2);
   // Die Solarseite hat keine Modustasten: ihre Mitte reicht bis dorthin, wo sie sonst enden
   setVisible(segBg, !v.solar);
-  lv_obj_set_height(mid, (v.solar ? segY + SEG_H : SEG_Y - DOTS_SHIFT) - HEADER_H);
+  lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY) - HEADER_H);
   for (int i = 0; i < MAX_PAGES; i++) {
     setVisible(dot[i], i < v.pageCount);
     lv_obj_set_style_bg_color(dot[i], i == v.page ? t.text : t.muted, 0);
@@ -1629,9 +1640,8 @@ static void renderLoadpointTiles(const UiView& v, bool live) {
 void ui::render(const UiView& v) {
   const bool pageChanged = hasLastView && v.page != lastView.page;
   if (pageChanged) slideIn(v.page > lastView.page ? 1 : -1);
-  const bool stopAvailable = canStop(v);
-  if (pageChanged || !stopAvailable) stopPressed = false;
-  setVisible(btnStop, stopAvailable);
+  if (pageChanged || v.solar != lastView.solar) modePress.active = false;
+  if (!canStop(v)) modePress.stopArmed = false;
   lastView = v;
   hasLastView = true;
   const EvccState& s = v.state;
@@ -1641,6 +1651,8 @@ void ui::render(const UiView& v) {
 
   const bool co2Shown = v.co2Button && s.co2Limit.supported && v.wifiConnected && live && !v.solar;
   setVisible(btnCo2, co2Shown);
+  // Platz für CO₂-Taste, Energiebalken und alle drei Kacheln zugleich lassen.
+  lv_obj_set_style_pad_top(barBlock, co2Shown ? 6 : 12, 0);
   if (co2Shown) {
     if (s.co2Limit.value == co2::UNSET)
       lv_label_set_text(lblCo2, tr("CO2-Grenze"));
@@ -1812,7 +1824,7 @@ void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback 
 
 void ui::showMessage(const char* icon, const char* title, const char* text) {
   closePicker();
-  stopPressed = false;
+  modePress.active = false;
   lv_label_set_text(lblMsgIcon, icon);
   lv_label_set_text(lblMsgTitle, title);
   lv_label_set_text(lblMsgText, text);
