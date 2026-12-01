@@ -12,6 +12,11 @@ static lv_point_t point;
 static ChargeMode selected = ChargeMode::None;
 static int selectionCount;
 static int swipeDirection;
+static int limitCalls, co2Calls;
+static bool limitEnergy;
+static float requestedLimit;
+static double co2Before;
+static int requestedCo2;
 
 uint32_t millis() { return ticks; }
 
@@ -94,6 +99,21 @@ static lv_area_t boundsOf(lv_obj_t* obj) {
   return bounds;
 }
 
+static lv_obj_t* visibleLabel(lv_obj_t* obj, const char* text) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return nullptr;
+  if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(lv_label_get_text(obj), text)) return obj;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+    if (auto* match = visibleLabel(lv_obj_get_child(obj, i), text)) return match;
+  }
+  return nullptr;
+}
+
+static void tap(lv_obj_t* label) {
+  aimAt(label);
+  touch(true, 100);
+  touch(false, 100);
+}
+
 static lv_obj_t* findPageDots(lv_obj_t* screen) {
   for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
     auto* obj = lv_obj_get_child(screen, i);
@@ -113,19 +133,39 @@ static void testLoadpointLayout() {
   auto& s = view.state;
   s.valid = s.connected = s.charging = s.hasGrid = true;
   s.mode = ChargeMode::Smart;
-  s.vehicleSoc = 50;
+  s.vehicleSoc = 46;
+  strcpy(s.vehicleTitle, "Opel Grandland");
   s.socBased = true;
   s.limitSoc = 80;
-  s.chargePower = 7500;
-  s.chargedEnergy = 3710;
-  s.chargeDuration = 1120;
-  s.sessionSolarPct = 30;
-  s.pvPower = 2000;
-  s.gridPower = 5500;
+  s.chargePower = 10300;
+  s.chargedEnergy = 5200;
+  s.chargeDuration = 1860;
+  s.phasesActive = 3;
+  s.greenShare = 0;
+  s.batterySoc = 9;
+  strcpy(view.clock, "10:03");
+  strcpy(s.title, "Carport eBOX");
+  s.pvPower = 500;
+  s.gridPower = 10900;
   s.co2Limit.supported = true;
+  view.loadpointTile[0] = LP_TILE_SOC;
+  view.loadpointTile[1] = LP_TILE_ENERGY;
+  view.loadpointTile[2] = LP_TILE_DURATION;
   ui::render(view);
   auto* screen = lv_screen_active();
   lv_obj_update_layout(screen);
+  auto* vehicle = visibleLabel(screen, ICON_CAR " Opel Grandland · 46 %");
+  assert(vehicle && "reported vehicle name and SOC must fit without ellipsis");
+  auto* settings = visibleLabel(screen, ICON_SETTINGS);
+  assert(settings && !visibleLabel(screen, "CO2-Grenze") && !visibleLabel(screen, "Limit 80 %"));
+  const auto vehicleBox = boundsOf(vehicle);
+  const auto settingsBox = boundsOf(settings);
+  const auto powerBox = boundsOf(visibleLabel(screen, "10,3"));
+  assert(vehicleBox.x2 < settingsBox.x1 && settingsBox.x2 < 480);
+  assert(vehicleBox.y2 < powerBox.y1 && settingsBox.y2 < powerBox.y1);
+  const auto statusBox = boundsOf(visibleLabel(screen, "Lädt · 3-phasig · 0 % Sonne"));
+  const auto flowBox = boundsOf(visibleLabel(screen, "10,9 kW"));
+  assert(powerBox.y2 < statusBox.y1 && statusBox.y2 < flowBox.y1);
   auto* modes = findLabel(screen, "Schnell");
   assert(modes);
   for (int i = 0; i < 3; ++i) modes = lv_obj_get_parent(modes);
@@ -138,6 +178,13 @@ static void testLoadpointLayout() {
   const auto content = boundsOf(mid);
   const auto multiModes = boundsOf(modes);
   assert(content.y2 < multiModes.y1);
+  for (const char* text : {"46 %", "5,2 kWh", "0:31 h"}) {
+    auto* value = visibleLabel(screen, text);
+    const auto valueBox = boundsOf(value);
+    const auto tileBox = boundsOf(lv_obj_get_parent(value));
+    assert(valueBox.y1 >= tileBox.y1 && valueBox.y2 <= tileBox.y2);
+    assert(flowBox.y2 < valueBox.y1 && tileBox.y2 < multiModes.y1);
+  }
   int bottom = content.y1 - 1;
   for (uint32_t i = 0; i < lv_obj_get_child_count(mid); ++i) {
     auto* child = lv_obj_get_child(mid, i);
@@ -153,6 +200,13 @@ static void testLoadpointLayout() {
   assert(abs(dotRow.x1 + dotRow.x2 - 479) <= 1);
   for (uint32_t i = 0; i < lv_obj_get_child_count(dots); ++i)
     assert(lv_obj_has_flag(lv_obj_get_child(dots, i), LV_OBJ_FLAG_HIDDEN) == (i >= view.pageCount));
+
+  tap(settings);
+  assert(visibleLabel(screen, "Lade-Einstellungen"));
+  assert(visibleLabel(screen, "Ladelimit: 80 %"));
+  assert(visibleLabel(screen, "CO2-Grenze"));
+  tap(visibleLabel(screen, "Abbrechen"));
+  assert(!visibleLabel(screen, "Lade-Einstellungen"));
 
   view.solar = true;
   ui::render(view);
@@ -171,6 +225,126 @@ static void testLoadpointLayout() {
   assert(boundsOf(modes).y1 > multiModes.y1 && boundsOf(modes).y2 < 480);
 }
 
+static void testChargingSettings() {
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.co2Button = view.limitButton = true;
+  auto& s = view.state;
+  s.valid = s.connected = s.socBased = true;
+  s.mode = ChargeMode::Smart;
+  s.limitSoc = 80;
+  s.co2Limit = {true, 159.5};
+  auto label = [](const char* text) { return visibleLabel(lv_screen_active(), text); };
+  auto click = [&](const char* text) { tap(label(text)); };
+  auto open = [&] { click(ICON_SETTINGS); assert(label("Lade-Einstellungen")); };
+  ui::render(view);
+  open();
+  click("Ladelimit: 80 %");
+  assert(label("Ladelimit") && label("90 %"));
+  click("Zurück");
+  assert(label("Lade-Einstellungen") && limitCalls == 0);
+  click("CO2-Grenze: 159,5 g/kWh");
+  assert(label("159,5 g/kWh"));
+  click("Speichern");
+  assert(co2Calls == 0);
+  click("+10");
+  click("Zurück");
+  assert(label("CO2-Grenze: 159,5 g/kWh") && co2Calls == 0);
+
+  click("Ladelimit: 80 %");
+  click("90 %");
+  assert(limitCalls == 1 && !limitEnergy && requestedLimit == 90 && !label("Zurück"));
+  view.pendingLimit = 90;
+  view.pendingCo2 = true;
+  ui::render(view);
+  open();
+  assert(label("Ladelimit: 90 %"));
+  click("CO2-Grenze: 159,5 g/kWh");
+  assert(label("Lade-Einstellungen") && co2Calls == 0);
+  view.pendingLimit = -1;
+  s.limitSoc = 90;
+  view.pendingCo2 = false;
+  view.pendingMode = ChargeMode::Fast;
+  ui::render(view);
+  click("CO2-Grenze: 159,5 g/kWh");
+  assert(label("Lade-Einstellungen") && co2Calls == 0);
+  view.pendingMode = ChargeMode::None;
+  ui::render(view);
+  click("CO2-Grenze: 159,5 g/kWh");
+  click("+10");
+  click("Speichern");
+  assert(co2Calls == 1 && co2Before == 159.5 && requestedCo2 == 170 && !label("Zurück"));
+  view.pendingCo2 = true;
+  ui::render(view);
+  open();
+  assert(label("CO2-Grenze: 159,5 g/kWh") && !label("CO2-Grenze: 170 g/kWh"));
+  s.co2Limit.value = 170;
+  view.pendingCo2 = false;
+  ui::render(view);
+  click("CO2-Grenze: 170 g/kWh");
+  assert(label("170 g/kWh"));
+  click("+100");
+  s.co2Limit.value = 200;
+  ui::render(view);
+  assert(!label("Speichern") && co2Calls == 1);
+
+  for (int i = 0; i < 2; ++i) {
+    view.limitButton = i != 0;
+    s.connected = i == 0;
+    ui::render(view);
+    open();
+    assert(!label("Ladelimit: 90 %"));
+    click("CO2-Grenze: 200 g/kWh");
+    click("Zurück");
+    click("Abbrechen");
+  }
+  s.co2Limit.supported = false;
+  s.connected = true;
+  s.socBased = false;
+  s.chargedEnergy = 7000;
+  ui::render(view);
+  assert(!label(ICON_SETTINGS));
+  click("Kein Limit");
+  assert(label("Ladelimit") && !label("Lade-Einstellungen"));
+  click("5 kWh");
+  assert(limitCalls == 1 && label("Ladelimit"));
+  click("10 kWh");
+  assert(limitCalls == 2 && limitEnergy && requestedLimit == 10);
+
+  s.co2Limit.supported = true;
+  ui::render(view);
+  open();
+  click("CO2-Grenze: 200 g/kWh");
+  view.stale = true;
+  ui::render(view);
+  assert(!label(ICON_SETTINGS) && !label("Speichern"));
+  click("Kein Limit");
+  assert(!label("Ladelimit") && limitCalls == 2);
+  view.stale = false;
+  ui::render(view);
+  open();
+  click("Ladelimit: Kein Limit");
+  view.readOnly = true;
+  ui::render(view);
+  assert(!label(ICON_SETTINGS) && !label("Ladelimit"));
+  click("Kein Limit");
+  click("10 kWh");
+  assert(limitCalls == 2 && co2Calls == 1);
+
+  view.readOnly = view.limitButton = false;
+  s.co2Limit.supported = false;
+  ui::render(view);
+  assert(!label(ICON_SETTINGS) && !label("Kein Limit"));
+  s.co2Limit.supported = true;
+  ui::render(view);
+  open();
+  ++view.page;
+  ui::render(view);
+  assert(!label("Lade-Einstellungen"));
+  touch(false, 300);  // let the page slide finish before the next test
+}
+
 int main() {
   lang::set(Lang::De);
   lv_init();
@@ -184,9 +358,12 @@ int main() {
   lv_indev_set_read_cb(input, readTouch);
   lv_indev_set_long_press_time(input, SETTINGS_LONG_PRESS_MS);
   ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] {},
-            [](int direction) { swipeDirection = direction; });
+            [](int direction) { swipeDirection = direction; }, nullptr, nullptr,
+            [](bool energy, float value) { ++limitCalls; limitEnergy = energy; requestedLimit = value; },
+            [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
   testEnergyFlowOrder();
   testLoadpointLayout();
+  testChargingSettings();
 
   UiView view;
   view.wifiConnected = true;
@@ -283,5 +460,5 @@ int main() {
   touch(false, 100);
   assert(selectionCount == 5 && selected == ChargeMode::Off);
 
-  puts("Energy-flow layout, loadpoint layout and stop-charging touch tests passed");
+  puts("Energy-flow layout, loadpoint layout, charging settings and stop-charging touch tests passed");
 }

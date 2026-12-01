@@ -19,6 +19,8 @@ static const lang::Pair PAIRS[] = {
     {"lädt immer", "always charges"},
     {"heizt immer", "always heats"},
     {"volle Leistung", "full power"},
+    {"Lade-Einstellungen", "Charging settings"},
+    {"Zurück", "Back"},
     {"Ladelimit", "Charge limit"},
     {"CO2-Grenze", "CO2 limit"},
     {"CO2-Grenze wird gesetzt …", "Setting CO2 limit …"},
