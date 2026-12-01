@@ -2,6 +2,13 @@
 
 Touch-Display neben dem Ladepunkt: zeigt die aktuelle Ladeleistung aus [evcc](https://evcc.io)
 und schaltet zwischen **Smart**, **Langsam** und **Schnell** um.
+
+<img src="site/img/garage-wall-800.jpg" width="480" alt="Visualisierung: Garagendisplay neben der Wallbox" />
+<img src="site/img/charging-dark.png" width="220" alt="Display beim Laden: 7,4 kW, 72 % Sonne" />
+
+[Mehr Bildschirmansichten](https://tobymarks.github.io/evcc-garage-display/#ansichten) ·
+[Im Browser installieren](https://tobymarks.github.io/evcc-garage-display/#installieren)
+
 Hardware: Guition ESP32-4848S040C – ESP32-S3, 4" IPS 480×480 (ST7701S), kapazitiver Touch (GT911),
 Strom per USB-C. Bezugsquelle, die ich genutzt habe: [AliExpress](https://de.aliexpress.com/item/1005012911942193.html).
 
