@@ -2,6 +2,13 @@
 
 Touch-Display neben dem Ladepunkt: zeigt die aktuelle Ladeleistung aus [evcc](https://evcc.io)
 und schaltet zwischen **Smart**, **Langsam** und **Schnell** um.
+
+<img src="site/img/garage-wall-800.jpg" width="480" alt="Visualisierung: Garagendisplay neben der Wallbox" />
+<img src="site/img/charging-dark.png" width="220" alt="Display beim Laden: 7,4 kW, 72 % Sonne" />
+
+[Mehr Bildschirmansichten](https://tobymarks.github.io/evcc-garage-display/#ansichten) ·
+[Im Browser installieren](https://tobymarks.github.io/evcc-garage-display/#installieren)
+
 Hardware: Guition ESP32-4848S040C – ESP32-S3, 4" IPS 480×480 (ST7701S), kapazitiver Touch (GT911),
 Strom per USB-C. Bezugsquelle, die ich genutzt habe: [AliExpress](https://de.aliexpress.com/item/1005012911942193.html).
 
@@ -71,11 +78,19 @@ davorsteht.
 (einstellbar, 0 = immer an). Antippen weckt es, ohne eine Taste auszulösen. Beim Einstecken des Autos
 und beim Start/Ende des Ladens geht es von selbst an.
 
+**Tägliches Einschalt-Zeitfenster:** Unter **Einstellungen → Bildschirm** lässt sich z. B. 08:00–22:00
+einstellen. Das Fenster ist standardmäßig aus. Die Zeiten folgen der Uhr des Displays (MEZ/MESZ), können
+über Mitternacht reichen und müssen verschieden sein. Im Fenster bleibt der Bildschirm an. Außerhalb
+weckt auch ein Ladestart ihn nicht: Antippen oder `/wake` weckt ihn für den eingestellten Timeout, maximal
+5 Minuten (bei „Nie“ für 1 Minute). Ohne gültige Uhrzeit gilt das bisherige Verhalten.
+
 **Bildschirm von außen schalten:** etwa per Bewegungs- oder Präsenzmelder aus Home Assistant oder ioBroker.
 `http://evcc-garage.local:8080/wake` wirkt wie eine Berührung: Der Bildschirm geht an und nach der
 eingestellten Zeit wieder aus. `/sleep` schaltet ihn sofort aus, auch während einer Ladung und bei
 „immer an" – bis zum nächsten Antippen, `/wake` oder bis ein Auto angesteckt wird bzw. das Laden beginnt
-oder endet. Ist ein Passwort gesetzt, gilt es auch hier (Benutzer `admin`). Beispiel für Home Assistant:
+oder endet. Bei aktivem Zeitfenster und gültiger Uhrzeit beenden nur Antippen oder `/wake` den manuellen
+Schlaf, auch wenn das nächste Zeitfenster schon begonnen hat. Ist ein Passwort gesetzt, gilt es auch hier
+(Benutzer `admin`). Beispiel für Home Assistant:
 
 ```yaml
 rest_command:
@@ -95,10 +110,11 @@ evcc ab Version 0.316 kennt nur noch `off`, `smart` und `now`. Das Display bilde
 | Langsam | `smart` + „Immer laden" an (∞) | lädt sofort und ohne Pause mit Mindestleistung, mehr bei Sonne |
 | Schnell | `now` | volle Leistung |
 
-**Laden stoppen:** Am gewünschten Ladepunkt die separate Taste **„Laden stoppen“** unter den
-Modustasten 3 Sekunden halten. Erst wenn evcc „Aus“ meldet, zeigt das Display „Ladepunkt ist aus –
-Modus wählen“. Mit Smart, Langsam oder Schnell lässt sich das Laden wieder freigeben. Ladepläne
-richtest du weiterhin in evcc ein. Ältere evcc-Versionen werden erkannt (dann `pv` / `minpv`).
+**Laden stoppen:** Am gewünschten Ladepunkt **Smart, Langsam oder Schnell 3 Sekunden halten**.
+Das geht auch, wenn der Ladepunkt gerade auf Sonne wartet. Kurzes Antippen wählt wie bisher den
+Modus und gibt das Laden nach einem Stopp wieder frei. „Ladepunkt ist aus – Modus wählen“ erscheint
+erst, wenn evcc „Aus“ meldet. Ladepläne richtest du weiterhin in evcc ein. Ältere evcc-Versionen
+werden erkannt (dann `pv` / `minpv`).
 
 ## Technik
 
@@ -118,9 +134,11 @@ richtest du weiterhin in evcc ein. Ältere evcc-Versionen werden erkannt (dann `
   je Stunde zusammengefasst – nur, wenn die Seite eingeschaltet ist
 - Umschalten: `POST /api/loadpoints/<n>/alwayscharge/{on|off}`, `POST /api/loadpoints/<n>/mode/{smart|now|off}` sowie `POST /api/loadpoints/<n>/vehicle/<name>` bzw. `DELETE /api/loadpoints/<n>/vehicle`; Ladelimit: `POST /api/loadpoints/<n>/limitsoc/<Prozent>` bzw. `POST /api/loadpoints/<n>/limitenergy/<kWh>`
 - Netzwerk läuft in einem eigenen Task auf Kern 0, die Oberfläche bleibt dadurch flüssig
-- CO₂-Grenze: Im Modus „Smart“ erscheint „CO2-Grenze“, wenn evcc einen CO₂-Tarif für die Ladeplanung meldet
-  und der Ladepunkt nicht vom automatischen Optimierer gesteuert wird. Antippen, Wert in g/kWh wählen und
-  speichern. Das Display setzt die Grenze nur am angezeigten Ladepunkt und zeigt den von evcc gemeldeten Wert.
+- CO₂-Grenze: Wenn evcc im Modus „Smart“ einen CO₂-Tarif für die Ladeplanung meldet und der Ladepunkt nicht
+  vom automatischen Optimierer gesteuert wird, öffnet das Zahnrad neben dem Fahrzeug die Lade-Einstellungen.
+  Dort stehen die CO₂-Grenze und, falls verfügbar und eingeschaltet, das Ladelimit. Ohne CO₂-Tarif lässt sich
+  das Ladelimit weiterhin direkt antippen. Die CO₂-Grenze in g/kWh gilt nur am angezeigten Ladepunkt;
+  angezeigt wird der von evcc gemeldete Wert.
   Die Funktion setzt die Smart-Modus-API ab evcc 0.316 voraus; fehlen notwendige Angaben, bleibt sie ausgeblendet.
   Die Grenze lässt sich in der evcc-Oberfläche wieder entfernen. Eine sehr niedrige Grenze kann das Netzladen
   verzögern. Das Display zeigt dafür keine Ladeprognose.

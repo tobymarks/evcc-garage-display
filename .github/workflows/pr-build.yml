@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -41,3 +43,34 @@ jobs:
 
       - name: Firmware bauen
         run: pio run -e panel
+
+      - name: Hosttests ausführen
+        shell: bash
+        run: |
+          build="$RUNNER_TEMP/evcc-host-tests"
+          mkdir -p "$build"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/pv_scaling.cpp src/pv_scaling.cpp -o "$build/pv-scaling"
+          "$build/pv-scaling"
+          c++ -std=c++11 -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/co2_limit.cpp -o "$build/co2-limit"
+          "$build/co2-limit"
+          c++ -std=c++11 -Isrc tests/screen_schedule.cpp -o "$build/screen-schedule"
+          "$build/screen-schedule"
+          # Diese Tests kommen mit den jeweiligen Display-PRs hinzu.
+          if [[ -f tests/backlight.cpp ]]; then
+            c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/backlight.cpp -o "$build/backlight"
+            "$build/backlight"
+          fi
+          if [[ -f tests/solar_preview.js ]]; then
+            node tests/solar_preview.js
+          fi
+
+      - name: LVGL-Touch- und Layouttests ausführen
+        run: bash tools/sim/test_stop.sh .pio/libdeps/panel/lvgl "$RUNNER_TEMP/evcc-lvgl-tests"
+
+      - name: Testfirmware hochladen
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: panel-test-firmware
+          path: .pio/build/panel/firmware.bin
+          if-no-files-found: error
+          retention-days: 3

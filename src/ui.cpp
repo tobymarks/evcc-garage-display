@@ -63,15 +63,18 @@ static constexpr int TITLE_GAP = 16;      // Abstand des Titels zum nächsten El
 static constexpr int SEG_H = 84;
 static constexpr int SEG_Y = 480 - MARGIN - SEG_H;  // Modusumschalter unten
 static constexpr int LOADPOINT_SEG_H = 72;
-static constexpr int FOOTER_Y = 438;
-static constexpr int STOP_H = 38;
+static constexpr int LOADPOINT_SEG_BOTTOM = 16;
+static constexpr int SOLAR_DOTS_RESERVE = 12;
+static constexpr uint32_t STOP_HOLD_MS = 3000;
+static constexpr int MODE_DRAG_PX = 10;
 static constexpr int CONTENT_W = 480 - 2 * MARGIN;
 static constexpr int BAR_H = 40;   // Energiebalken wie in evcc, Werte stehen im Balken
 static constexpr int BAR_PAD = 6;  // Mindestabstand des Werts zum Rand seines Abschnitts
 static constexpr int TILE_GAP = 12;
 static constexpr int TILE_H = 64;
 static constexpr int DOT = 10;
-static constexpr int DOTS_SHIFT = 12;  // so weit rückt der Modusumschalter für die Punkte nach oben
+static constexpr int DOTS_BOTTOM = 6;
+static constexpr int DOTS_GAP = 4;
 static constexpr int BOOST_PAD_H = 12;  // Innenabstand der Akku-Anzeige als Boost-Knopf
 static constexpr int BOOST_PAD_V = 4;
 static constexpr int LIMIT_GAP = 14;  // Abstand zwischen Fahrzeug und Ladelimit
@@ -109,11 +112,9 @@ static lv_obj_t* lblIdleText;
 static lv_obj_t* rowVehicle;  // Fahrzeug und Ladelimit nebeneinander
 static lv_obj_t* btnVehicle;  // Hülle um die Fahrzeugzeile; antippen wechselt das Fahrzeug
 static lv_obj_t* lblVehicle;
-static lv_obj_t* btnLimit;    // Ladelimit; antippen öffnet die Auswahl
+static lv_obj_t* btnLimit;    // Ladelimit oder gemeinsame Lade-Einstellungen
 static lv_obj_t* lblLimit;
 static lv_obj_t* lblStatus;
-static lv_obj_t* btnCo2;
-static lv_obj_t* lblCo2;
 static lv_obj_t* barBlock;
 static lv_obj_t* barBg;
 // Abschnitte wie im Energiefluss von evcc: Netzbezug, Sonne, Akku entlädt, Einspeisung
@@ -150,9 +151,12 @@ static lv_obj_t* segBg;
 static lv_obj_t* seg[3];
 static lv_obj_t* segLbl[3];
 static lv_obj_t* segSub[3];
-static lv_obj_t* btnStop;
-static lv_obj_t* lblStop;
-static bool stopPressed = false;
+static struct {
+  bool active = false;
+  bool stopArmed = false;
+  uint32_t started = 0;
+  lv_point_t origin{};
+} modePress;
 static const ChargeMode SEG_MODES[3] = {ChargeMode::Smart, ChargeMode::Slow, ChargeMode::Fast};
 // Nur Text wie in evcc, dazu eine Zeile, die sagt, was der Modus tut.
 // "Smart" heißt wie in evcc; "Langsam" ist Smart mit "Immer laden".
@@ -176,9 +180,10 @@ static lv_obj_t* pickLbl[PICK_MAX];
 static lv_obj_t* btnPickCancel;
 static lv_obj_t* lblPickCancel;
 static lv_timer_t* pickTimer;
-static bool pickerOpen = false;
+enum class Picker { Closed, Charging, Limit, Co2 };
+static Picker pickPage = Picker::Closed;
+static bool pickFromCharging = false;
 static bool pickerEnergy = false;  // Auswahl in kWh statt in Prozent
-static bool pickerCo2 = false;
 static double co2Before;
 static int co2Draft;
 static bool co2Edited;
@@ -230,28 +235,48 @@ static void formatCountdown(char* buf, size_t len, uint32_t seconds) {
   snprintf(buf, len, "%u:%02u", (unsigned)(seconds / 60), (unsigned)(seconds % 60));
 }
 
-static void onSegment(lv_event_t* e) {
-  const intptr_t i = (intptr_t)lv_event_get_user_data(e);
-  if (modeCb) modeCb(SEG_MODES[i]);
-}
-
 static bool canStop(const UiView& v) {
   return !v.readOnly && !v.solar && v.wifiConnected && !v.stale && v.state.valid &&
-         v.pendingMode == ChargeMode::None && v.state.mode != ChargeMode::None && v.state.mode != ChargeMode::Off;
+         v.pendingMode == ChargeMode::None &&
+         v.state.mode != ChargeMode::None && v.state.mode != ChargeMode::Off;
 }
 
-static void onStop(lv_event_t* e) {
+static void onSegment(lv_event_t* e) {
   switch (lv_event_get_code(e)) {
-    case LV_EVENT_PRESSED:
-      stopPressed = canStop(lastView);
+    case LV_EVENT_PRESSED: {
+      lv_indev_t* input = lv_indev_active();
+      if (!input) break;
+      modePress.active = true;
+      modePress.stopArmed = canStop(lastView);
+      modePress.started = lv_tick_get();
+      lv_indev_get_point(input, &modePress.origin);
       break;
-    case LV_EVENT_LONG_PRESSED:
-      if (stopPressed && canStop(lastView) && modeCb) modeCb(ChargeMode::Off);
-      stopPressed = false;
+    }
+    case LV_EVENT_PRESSING: {
+      if (!modePress.active) break;
+      lv_point_t point;
+      lv_indev_get_point(lv_indev_active(), &point);
+      lv_area_t bounds;
+      lv_obj_get_coords(lv_event_get_target_obj(e), &bounds);
+      if (abs(point.x - modePress.origin.x) >= MODE_DRAG_PX ||
+          abs(point.y - modePress.origin.y) >= MODE_DRAG_PX ||
+          point.x < bounds.x1 || point.x > bounds.x2 || point.y < bounds.y1 || point.y > bounds.y2) {
+        modePress.active = false;
+      } else if (lv_tick_elaps(modePress.started) >= STOP_HOLD_MS) {
+        // Auch einen nicht verfügbaren Ladestopp verbrauchen: Loslassen ist kein Moduswechsel.
+        modePress.active = false;
+        if (modePress.stopArmed && canStop(lastView) && modeCb) modeCb(ChargeMode::Off);
+      }
       break;
+    }
+    case LV_EVENT_CLICKED: {
+      const bool tap = modePress.active && lv_tick_elaps(modePress.started) < STOP_HOLD_MS;
+      modePress.active = false;
+      if (tap && modeCb) modeCb(SEG_MODES[(intptr_t)lv_event_get_user_data(e)]);
+      break;
+    }
     case LV_EVENT_PRESS_LOST:
-    case LV_EVENT_RELEASED:
-      stopPressed = false;
+      modePress.active = false;
       break;
     default:
       break;
@@ -299,7 +324,7 @@ static void bounce(int dir) {
 }
 
 static void onGesture(lv_event_t*) {
-  stopPressed = false;
+  modePress.active = false;
   if (!hasLastView || lastView.pageCount < 2) return;
   lv_indev_t* indev = lv_indev_active();
   const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
@@ -332,26 +357,38 @@ static void onVehicleClicked(lv_event_t*) {
 }
 
 static void renderPicker();
+static bool limitShown(const UiView& v);
 
 static void closePicker() {
-  if (!pickerOpen) return;
-  pickerOpen = false;
+  if (pickPage == Picker::Closed) return;
+  pickPage = Picker::Closed;
   lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN);
   lv_timer_pause(pickTimer);
 }
 
-static bool canEditCo2(const UiView& v) {
-  return v.co2Button && v.state.co2Limit.supported && v.wifiConnected && !v.stale && !v.solar &&
-         v.pendingMode == ChargeMode::None && !v.pendingCo2;
+static bool co2Shown(const UiView& v) {
+  return v.co2Button && v.state.valid && v.state.co2Limit.supported && v.wifiConnected &&
+         !v.stale && !v.solar && !v.readOnly;
 }
 
-static void openPicker(bool forCo2 = false) {
+static bool canEditCo2(const UiView& v) {
+  return co2Shown(v) && v.pendingMode == ChargeMode::None && !v.pendingCo2;
+}
+
+static bool canOpenLimit(const UiView& v) {
+  return limitShown(v) && !v.stale && !v.solar;
+}
+
+static void openPicker(Picker page) {
   if (!hasLastView) return;
-  if (forCo2 && !canEditCo2(lastView)) return;
-  pickerOpen = true;
-  pickerCo2 = forCo2;
+  if (page == Picker::Charging && !co2Shown(lastView)) return;
+  if (page == Picker::Co2 && !canEditCo2(lastView)) return;
+  if (page == Picker::Limit && !canOpenLimit(lastView)) return;
+  pickFromCharging = pickPage == Picker::Charging && page != Picker::Charging;
+  pickPage = page;
+  modePress.active = false;
   pickerEnergy = !lastView.state.socBased;
-  if (forCo2) {
+  if (page == Picker::Co2) {
     co2Before = lastView.state.co2Limit.value;
     co2Draft = co2Before == co2::UNSET ? 0 : (int)lround(co2Before);
     co2Edited = false;
@@ -362,14 +399,23 @@ static void openPicker(bool forCo2 = false) {
   lv_timer_resume(pickTimer);
 }
 
-static void onLimitClicked(lv_event_t*) { openPicker(); }
-static void onCo2Clicked(lv_event_t*) { openPicker(true); }
+static void onLimitClicked(lv_event_t*) {
+  openPicker(co2Shown(lastView) ? Picker::Charging : Picker::Limit);
+}
 
-static void onPickCancel(lv_event_t*) { closePicker(); }
+static void onPickCancel(lv_event_t*) {
+  if (pickFromCharging && co2Shown(lastView)) openPicker(Picker::Charging);
+  else closePicker();
+}
 
 static void onPick(lv_event_t* e) {
   const int i = (int)(intptr_t)lv_event_get_user_data(e);
-  if (pickerCo2) {
+  if (pickPage == Picker::Charging) {
+    if (i == 0) openPicker(Picker::Limit);
+    if (i == 1) openPicker(Picker::Co2);
+    return;
+  }
+  if (pickPage == Picker::Co2) {
     if (!canEditCo2(lastView) || lastView.state.co2Limit.value != co2Before) return closePicker();
     if (i == CO2_SAVE) {
       closePicker();
@@ -382,9 +428,10 @@ static void onPick(lv_event_t* e) {
     }
     return;
   }
+  if (pickPage != Picker::Limit || !canOpenLimit(lastView)) return;
   const bool energy = pickerEnergy;
   closePicker();
-  if (limitCb) limitCb(energy, (energy ? PICK_ENERGY : PICK_SOC)[i]);
+  if (limitCb && !lastView.readOnly) limitCb(energy, (energy ? PICK_ENERGY : PICK_SOC)[i]);
 }
 
 // Fahrzeugzeile: so breit wie ihr Text, damit die Hülle beim Antippen genau ihn umschließt.
@@ -463,7 +510,8 @@ static void centerVehicleRow(lv_event_t*) {
   const bool solar = lastView.solar;
   const int titleBottom = lv_obj_get_y2(lblTitle) - HEADER_H;
   const int minY = solar ? titleBottom + 1 : 0;
-  const int targetY = LV_MAX(minY, (titleBottom + lv_obj_get_y(contPower) - lv_obj_get_height(rowVehicle)) / 2);
+  auto* below = lv_obj_has_flag(contPower, LV_OBJ_FLAG_HIDDEN) ? contIdle : contPower;
+  const int targetY = LV_MAX(minY, (titleBottom + lv_obj_get_y(below) - lv_obj_get_height(rowVehicle)) / 2);
   const int delta = targetY - lv_obj_get_y(rowVehicle);
   if (delta) lv_obj_set_style_translate_y(rowVehicle, lv_obj_get_style_translate_y(rowVehicle, 0) + delta, 0);
 }
@@ -565,17 +613,6 @@ static void buildMain() {
   lv_obj_set_style_text_align(lblStatus, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_pad_top(lblStatus, 4, 0);
 
-  btnCo2 = makeBox(mid);
-  lv_obj_set_size(btnCo2, LV_SIZE_CONTENT, 42);
-  lv_obj_set_style_pad_hor(btnCo2, 16, 0);
-  lv_obj_set_style_radius(btnCo2, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_border_width(btnCo2, 1, 0);
-  lv_obj_set_style_bg_opa(btnCo2, LV_OPA_COVER, 0);
-  lv_obj_add_flag(btnCo2, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(btnCo2, onCo2Clicked, LV_EVENT_CLICKED, nullptr);
-  lblCo2 = makeLabel(btnCo2, &font_18);
-  lv_obj_center(lblCo2);
-
   // Energiebalken wie in evcc: woher der Strom gerade kommt und was ins Netz geht
   barBlock = makeBox(mid);
   lv_obj_set_size(barBlock, CONTENT_W, LV_SIZE_CONTENT);
@@ -635,11 +672,13 @@ static void buildMain() {
   lv_obj_set_flex_flow(segBg, LV_FLEX_FLOW_ROW);
   for (int i = 0; i < 3; i++) {
     seg[i] = makeBox(segBg);
+    // Beim Ziehen nicht auf einer anderen Modustaste neu anfangen.
     lv_obj_add_flag(seg[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(seg[i], LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_set_height(seg[i], LV_PCT(100));
     lv_obj_set_style_radius(seg[i], SEG_H / 2 - 6, 0);
     lv_obj_set_style_bg_opa(seg[i], LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(seg[i], onSegment, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lv_obj_add_event_cb(seg[i], onSegment, LV_EVENT_ALL, (void*)(intptr_t)i);
     lv_obj_t* col = makeBox(seg[i]);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);  // Klicks gehen an die Taste
     lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -666,23 +705,10 @@ static void buildMain() {
   const int extra = (inner - sum) / 3;
   for (int i = 0; i < 3; i++) lv_obj_set_width(seg[i], textW[i] + extra);
 
-  // Eigene Aktion unter den Modustasten: Antippen genügt bewusst nicht.
-  btnStop = makeBox(scrMain);
-  lv_obj_set_size(btnStop, 248, STOP_H);
-  lv_obj_set_pos(btnStop, 480 - MARGIN - 248, FOOTER_Y);
-  lv_obj_set_style_radius(btnStop, STOP_H / 2, 0);
-  lv_obj_set_style_border_width(btnStop, 1, 0);
-  lv_obj_set_style_bg_opa(btnStop, LV_OPA_COVER, LV_STATE_PRESSED);
-  lv_obj_add_flag(btnStop, LV_OBJ_FLAG_CLICKABLE);
-  lv_obj_add_event_cb(btnStop, onStop, LV_EVENT_ALL, nullptr);
-  lblStop = makeLabel(btnStop, &font_16);
-  lv_label_set_text(lblStop, tr("Laden stoppen · 3 s halten"));
-  lv_obj_center(lblStop);
-
   // Punkte unter dem Modusumschalter, nur bei mehreren Ladepunkten
   dots = makeBox(scrMain);
   lv_obj_set_size(dots, LV_SIZE_CONTENT, DOT);
-  lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -(MARGIN + DOTS_SHIFT - DOT) / 2);
+  lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -DOTS_BOTTOM);
   lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(dots, 12, 0);
   for (int i = 0; i < MAX_PAGES; i++) {
@@ -794,19 +820,12 @@ static void applyTheme() {
   lv_obj_set_style_border_color(btnPickCancel, t.border, 0);
   lv_obj_set_style_bg_color(btnPickCancel, t.pressed, LV_STATE_PRESSED);
   lv_obj_set_style_text_color(lblPickCancel, t.text, 0);
-  lv_obj_set_style_border_color(btnCo2, t.border, 0);
-  lv_obj_set_style_bg_color(btnCo2, t.box, 0);
-  lv_obj_set_style_bg_color(btnCo2, t.pressed, LV_STATE_PRESSED);
-  lv_obj_set_style_text_color(lblCo2, t.text, 0);
   for (int i = 0; i < 3; i++) {
     lv_obj_set_style_bg_color(tile[i], t.box, 0);
     lv_obj_set_style_text_color(tileLabel[i], t.muted, 0);
   }
   lv_obj_set_style_bg_color(segBg, t.box, 0);
   lv_obj_set_style_border_color(segBg, t.border, 0);
-  lv_obj_set_style_border_color(btnStop, t.border, 0);
-  lv_obj_set_style_bg_color(btnStop, t.pressed, LV_STATE_PRESSED);
-  lv_obj_set_style_text_color(lblStop, t.text, 0);
   lv_obj_set_style_text_color(lblMsgIcon, t.muted, 0);
   lv_obj_set_style_text_color(lblMsgTitle, t.text, 0);
   lv_obj_set_style_text_color(lblMsgText, t.muted, 0);
@@ -845,7 +864,7 @@ static float surplus(const EvccState& s) {
 
 float ui::surplusPower(const EvccState& s) { return surplus(s); }
 
-// Energiebalken wie in evcc: Netzbezug, selbst genutzte Sonne, Akku entlädt, Einspeisung – zusammen das,
+// Energiebalken wie in evcc: selbst genutzte Sonne, Akku entlädt, Netzbezug, Einspeisung – zusammen das,
 // was gerade erzeugt und bezogen wird. Werte stehen im Abschnitt, sofern sie hineinpassen.
 // false, wenn nichts darzustellen ist.
 static bool renderFlow(const EvccState& s, bool live) {
@@ -873,9 +892,11 @@ static bool renderFlow(const EvccState& s, bool live) {
   const lv_color_t dark = lv_color_hex(0x28293E);
   const lv_color_t fg[FLOW_COUNT] = {night ? t.bg : lv_color_white(), dark, dark, dark};
   static const char* const ICONS[FLOW_COUNT] = {"", ICON_SUN " ", ICON_BATTERY " ", ""};
+  // Eigene Quellen zuerst; Netzbezug und Einspeisung stehen dahinter.
+  static constexpr FlowPart ORDER[] = {FLOW_SUN, FLOW_BATTERY, FLOW_GRID, FLOW_FEEDIN};
   float acc = 0;
   int x = 0;
-  for (int i = 0; i < FLOW_COUNT; i++) {
+  for (FlowPart i : ORDER) {
     acc += w[i];
     const int x2 = (int)lroundf(acc / total * CONTENT_W);  // aufsummiert, damit keine Rundungslücken entstehen
     const int width = x2 - x;
@@ -1191,24 +1212,66 @@ static float limitValue(const UiView& v) {
   return v.state.limitSoc > 0 ? v.state.limitSoc : 100;
 }
 
-// Setzt den Text des Ladelimits und liefert die Breite, die es in der Zeile belegt
-static int renderLimit(const UiView& v) {
-  char buf[32];
+static void formatLimit(const UiView& v, char* buf, size_t len, bool inMenu) {
   const float value = limitValue(v);
   if (v.state.socBased) {
-    snprintf(buf, sizeof(buf), tr("Limit %d %%"), (int)lroundf(value));
+    snprintf(buf, len, inMenu ? tr("%d %%") : tr("Limit %d %%"), (int)lroundf(value));
   } else if (value > 0) {
     char num[20];
     formatEnergy(num, sizeof(num), value);
-    snprintf(buf, sizeof(buf), tr("Limit %s"), num);
+    snprintf(buf, len, inMenu ? "%s" : tr("Limit %s"), num);
   } else {
-    snprintf(buf, sizeof(buf), tr("Kein Limit"));
+    snprintf(buf, len, "%s", tr("Kein Limit"));
   }
+}
+
+// Text und Platzbedarf der Taste neben dem Fahrzeug.
+static int renderLimitButton(const UiView& v, bool shared) {
+  char buf[32];
+  if (shared) strcpy(buf, ICON_SETTINGS);
+  else formatLimit(v, buf, sizeof(buf), false);
   lv_label_set_text(lblLimit, buf);
-  lv_obj_set_style_text_opa(lblLimit, v.pendingLimit >= 0 ? LV_OPA_50 : LV_OPA_COVER, 0);
+  lv_obj_set_style_text_opa(lblLimit, !shared && v.pendingLimit >= 0 ? LV_OPA_50 : LV_OPA_COVER, 0);
   lv_point_t size;
   lv_text_get_size(&size, buf, &font_22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
   return size.x + 2 * LIMIT_PAD + 2 + LIMIT_GAP;
+}
+
+static void renderChargingPicker() {
+  const UiView& v = lastView;
+  const Theme& t = *theme;
+  lv_label_set_text(lblPickTitle, tr("Lade-Einstellungen"));
+  lv_label_set_text(lblPickSub, "");
+  const bool limit = limitShown(v);
+  for (int i = 0; i < PICK_MAX; i++) setVisible(pickBtn[i], i == 1 || (i == 0 && limit));
+  if (limit) {
+    char value[24];
+    formatLimit(v, value, sizeof(value), true);
+    lv_label_set_text_fmt(pickLbl[0], "%s: %s", tr("Ladelimit"), value);
+  }
+  const double co2Value = v.state.co2Limit.value;
+  if (co2Value == co2::UNSET) {
+    lv_label_set_text(pickLbl[1], tr("CO2-Grenze"));
+  } else {
+    char value[24];
+    if (co2Value == lround(co2Value)) snprintf(value, sizeof(value), "%ld", lround(co2Value));
+    else formatDecimal(value, sizeof(value), co2Value);
+    lv_label_set_text_fmt(pickLbl[1], "%s: %s g/kWh", tr("CO2-Grenze"), value);
+  }
+  for (int i = limit ? 0 : 1; i < 2; i++) {
+    const bool enabled = i == 0 || canEditCo2(v);
+    const bool pending = i == 0 && v.pendingLimit >= 0;
+    lv_obj_set_size(pickBtn[i], CONTENT_W, 72);
+    lv_obj_set_pos(pickBtn[i], MARGIN, PICK_TOP + (limit ? i : 0) * (72 + PICK_GAP));
+    if (enabled) lv_obj_add_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    else lv_obj_remove_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(pickBtn[i], t.box, 0);
+    lv_obj_set_style_bg_color(pickBtn[i], t.pressed, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(pickBtn[i], t.border, 0);
+    lv_obj_set_style_text_font(pickLbl[i], &font_26, 0);
+    lv_obj_set_style_text_color(pickLbl[i], t.text, 0);
+    lv_obj_set_style_text_opa(pickLbl[i], enabled && !pending ? LV_OPA_COVER : LV_OPA_50, 0);
+  }
 }
 
 static void renderCo2Picker() {
@@ -1248,7 +1311,9 @@ static void renderCo2Picker() {
 }
 
 static void renderPicker() {
-  if (pickerCo2) return renderCo2Picker();
+  lv_label_set_text(lblPickCancel, pickFromCharging && co2Shown(lastView) ? tr("Zurück") : tr("Abbrechen"));
+  if (pickPage == Picker::Charging) return renderChargingPicker();
+  if (pickPage == Picker::Co2) return renderCo2Picker();
   lv_label_set_text(lblPickTitle, tr("Ladelimit"));
   const UiView& v = lastView;
   const EvccState& s = v.state;
@@ -1306,18 +1371,16 @@ static void renderDots(const UiView& v) {
   const Theme& t = *theme;
   const bool multi = v.pageCount > 1;
   setVisible(dots, multi);
-  const int segY = SEG_Y - (multi ? DOTS_SHIFT : 0);
-  lv_obj_set_y(segBg, SEG_Y - DOTS_SHIFT);
+  const int solarBottom = 480 - MARGIN - (multi ? SOLAR_DOTS_RESERVE : 0);
+  const int footer = multi ? DOTS_BOTTOM + DOT + DOTS_GAP : LOADPOINT_SEG_BOTTOM;
+  const int loadpointSegY = 480 - footer - LOADPOINT_SEG_H;
+  lv_obj_set_y(segBg, loadpointSegY);
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
-  if (v.solar)
-    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -(MARGIN + DOTS_SHIFT - DOT) / 2);
-  else
-    lv_obj_align(dots, LV_ALIGN_TOP_LEFT, MARGIN, FOOTER_Y + (STOP_H - DOT) / 2);
   // Die Solarseite hat keine Modustasten: ihre Mitte reicht bis dorthin, wo sie sonst enden
   setVisible(segBg, !v.solar);
   if (v.solar) lv_obj_add_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   else lv_obj_remove_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-  lv_obj_set_height(mid, (v.solar ? segY + SEG_H : SEG_Y - DOTS_SHIFT) - HEADER_H);
+  lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY) - HEADER_H);
   for (int i = 0; i < MAX_PAGES; i++) {
     setVisible(dot[i], i < v.pageCount);
     lv_obj_set_style_bg_color(dot[i], i == v.page ? t.text : t.muted, 0);
@@ -1630,9 +1693,9 @@ static void renderLoadpointTiles(const UiView& v, bool live) {
 void ui::render(const UiView& v) {
   const bool pageChanged = hasLastView && v.page != lastView.page;
   if (pageChanged) slideIn(v.page > lastView.page ? 1 : -1);
-  const bool stopAvailable = canStop(v);
-  if (pageChanged || !stopAvailable) stopPressed = false;
-  setVisible(btnStop, stopAvailable);
+  if (pageChanged || v.solar != lastView.solar) modePress.active = false;
+  if (v.readOnly != lastView.readOnly) closePicker();
+  if (!canStop(v)) modePress.stopArmed = false;
   lastView = v;
   hasLastView = true;
   const EvccState& s = v.state;
@@ -1640,24 +1703,14 @@ void ui::render(const UiView& v) {
   const bool live = s.valid && !v.stale;
   char buf[64];
 
-  const bool co2Shown = v.co2Button && s.co2Limit.supported && v.wifiConnected && live && !v.solar;
-  setVisible(btnCo2, co2Shown);
-  if (co2Shown) {
-    if (s.co2Limit.value == co2::UNSET)
-      lv_label_set_text(lblCo2, tr("CO2-Grenze"));
-    else {
-      char value[24];
-      if (s.co2Limit.value == lround(s.co2Limit.value))
-        snprintf(value, sizeof(value), "%ld", lround(s.co2Limit.value));
-      else
-        formatDecimal(value, sizeof(value), s.co2Limit.value);
-      lv_label_set_text_fmt(lblCo2, "%s: %s g/kWh", tr("CO2-Grenze"), value);
-    }
-    lv_obj_set_style_text_opa(lblCo2, canEditCo2(v) ? LV_OPA_COVER : LV_OPA_50, 0);
-  }
-  if (pickerOpen && (pageChanged || v.solar ||
-                     (pickerCo2 && (!canEditCo2(v) || co2Before != s.co2Limit.value))))
+  const bool shared = co2Shown(v);
+  const bool limit = limitShown(v);
+  if (pageChanged || v.solar || (pickPage == Picker::Charging && !shared) ||
+      (pickPage == Picker::Co2 && (!canEditCo2(v) || co2Before != s.co2Limit.value)) ||
+      (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased)))
     closePicker();
+  else if (pickPage != Picker::Closed)
+    renderPicker();
 
   renderDots(v);
   lv_label_set_text(lblClock, v.clock);
@@ -1696,17 +1749,12 @@ void ui::render(const UiView& v) {
   else
     lv_obj_remove_flag(btnVehicle, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_text_opa(lblVehicle, v.pendingVehicle ? LV_OPA_50 : LV_OPA_COVER, 0);
-  const bool limit = limitShown(v);
-  const int limitW = limit ? renderLimit(v) : 0;
-  setVisible(btnLimit, limit);
-  // Die Auswahl gehört zu diesem Ladepunkt und dieser Art von Limit
-  if (pickerOpen && !pickerCo2 && (!limit || pickerEnergy == s.socBased || v.stale))
-    closePicker();
-  else if (pickerOpen)
-    renderPicker();
+  const bool showLimitButton = shared || limit;
+  const int limitW = showLimitButton ? renderLimitButton(v, shared) : 0;
+  setVisible(btnLimit, showLimitButton);
   if (house) {
     snprintf(buf, sizeof(buf), ICON_PLUG " %s", tr("Kein Fahrzeug"));
-    setVehicleText(buf);
+    setVehicleText(buf, limitW);
   } else if (vehicle && s.heating) {
     // Wärmepumpe oder Heizstab: Temperatur mit einer Nachkommastelle wie in evcc, ohne Auto-Symbol
     char temp[16];
@@ -1716,7 +1764,7 @@ void ui::render(const UiView& v) {
                s.vehicleTitle[0] ? " · " : " ", temp);
     else
       snprintf(buf, sizeof(buf), "%s", s.vehicleTitle);
-    setVehicleText(buf);
+    setVehicleText(buf, limitW);
   } else if (vehicle) {
     const char* title = v.pendingVehicle        ? v.pendingVehicleTitle
                         : s.vehicleTitle[0]     ? s.vehicleTitle
@@ -1731,7 +1779,7 @@ void ui::render(const UiView& v) {
     setVehicleText(buf, limitW);
   }
   setVisible(btnVehicle, house || vehicle);
-  setVisible(rowVehicle, house || vehicle || limit);
+  setVisible(rowVehicle, house || vehicle || showLimitButton);
   setVisible(contPower, showPower || house);
   setVisible(contIdle, !showPower && !house);
   if (showPower) {
@@ -1813,7 +1861,7 @@ void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback 
 
 void ui::showMessage(const char* icon, const char* title, const char* text) {
   closePicker();
-  stopPressed = false;
+  modePress.active = false;
   lv_label_set_text(lblMsgIcon, icon);
   lv_label_set_text(lblMsgTitle, title);
   lv_label_set_text(lblMsgText, text);
@@ -1822,7 +1870,7 @@ void ui::showMessage(const char* icon, const char* title, const char* text) {
 
 void ui::showLimitPicker(bool show) {
   if (show)
-    openPicker();
+    openPicker(Picker::Limit);
   else
     closePicker();
 }
