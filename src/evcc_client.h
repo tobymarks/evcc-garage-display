@@ -62,6 +62,10 @@ struct EvccState {
   float solarToday = -1;      // Wh, Solarprognose für den Rest des Tages (-1 = keine Prognose)
   float solarTomorrow = -1;   // Wh, Solarprognose für morgen
   float solarScale = 1;       // Faktor, mit dem evcc die Prognose an die echte Erzeugung anpasst; schon eingerechnet
+
+  bool showSolarRest(bool hasHistory) const {
+    return solarToday >= 0 && (solarToday >= 100 || !hasHistory);
+  }
 };
 
 // Solarseite: Erzeugung je Stunde und je Anlage. Die Stundenwerte liefert evcc unter

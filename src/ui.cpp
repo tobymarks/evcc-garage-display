@@ -1595,7 +1595,7 @@ static void renderSolar(const UiView& v, bool live) {
         if (d.valid) addEnergy(tr("HEUTE"), d.today);
         break;
       case SOLAR_TILE_REST:
-        if (s.solarToday >= 0 && (s.solarToday >= 100 || !d.valid)) addEnergy(tr("REST HEUTE"), s.solarToday / 1000.0f);
+        if (s.showSolarRest(d.valid)) addEnergy(tr("REST HEUTE"), s.solarToday / 1000.0f);
         break;
       case SOLAR_TILE_TOMORROW:
         if (s.solarTomorrow >= 0) addEnergy(tr("MORGEN"), s.solarTomorrow / 1000.0f);
