@@ -1,0 +1,39 @@
+'use strict';
+
+// Run the actual inline editor script without an ESP32 or a browser.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../src/main.cpp'), 'utf8');
+const script = source.match(/SOLAR_EDITOR_TAIL\[\] PROGMEM = R"HTML\(([\s\S]*?)<\/script>/)[1].replace('{{@locale}}', 'de-DE');
+
+function preview(config) {
+  const nodes = Object.fromEntries(['aBig', 'aMid', 'aTiles', 'cap', 'clock', 'dirty', 'leave', 'ldrop', 'lsave', 'off', 'real', 'reset', 's480', 'saved', 'screen', 'shot', 'slots', 'undo'].map(id => [id, {}]));
+  const form = {
+    querySelectorAll: () => [],
+    elements: Object.fromEntries(['big', 'mid', 't1', 't2', 't3'].map(id => [id, {}])),
+  };
+  vm.runInNewContext('const C=' + JSON.stringify(config) + script, {
+    document: { forms: [form], getElementById: id => nodes[id], querySelectorAll: () => [] },
+    addEventListener() {},
+    ResizeObserver: class { observe() {} },
+  });
+  return { tiles: nodes.aTiles.innerHTML, slots: nodes.slots.innerHTML, savedMiddle: form.elements.t2.value };
+}
+
+const base = { big: 0, mid: 1, t: [9, 1, 9], on: 1, saved: 0, has: { fc: 1 },
+  v: { pv: 0, sur: 0, home: 450, grid: 450, batp: 0, soc: 0, today: 10, rest: 0, tom: 2, fc: 10 } };
+
+const evening = preview({ ...base, hideRest: 1 });
+assert.doesNotMatch(evening.tiles, /0\{\{@dec\}\}0 kWh/, 'hidden forecast must not look like a numeric prediction');
+assert.match(evening.tiles, /\{\{Ausgeblendet\}\}/);
+assert.match(evening.tiles, /data-slot="t2"/, 'middle tile remains clickable');
+assert.match(evening.slots, /name="r_t2" value="1" checked>/, 'forecast option remains selectable');
+const restOption = evening.slots.match(/name="r_t2" value="1"[^<]*>(.*?)<\/label>/)[1];
+assert.match(restOption, /\{\{Ausgeblendet\}\}/, 'the forecast option also marks the tile as hidden');
+assert.equal(evening.savedMiddle, 1, 'saving still preserves the selected forecast');
+assert.match(preview({ ...base, hideRest: 0, v: { ...base.v, rest: 0.1 } }).tiles, /0\{\{@dec\}\}1 kWh/);
+assert.match(preview({ ...base, hideRest: 0, v: null }).tiles, /4\{\{@dec\}\}3 kWh/);
+assert.match(preview({ ...base, hideRest: 1, t: [9, 6, 9] }).tiles, /\{\{VERBRAUCH\}\}/);
+console.log('Solar preview: hidden forecast, selection, live and sample values OK');
