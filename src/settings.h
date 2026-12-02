@@ -51,6 +51,4 @@ String cleanHostname(const String& text);
 String loadpointsText(const Settings& s);
 void save();
 Settings& get();
-// Helligkeit als PWM-Wert 0–255
-uint8_t backlight();
 }  // namespace settings
