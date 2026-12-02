@@ -1478,6 +1478,7 @@ h1{font-size:1.4rem;margin:0 0 .3rem}.lead{margin:0 0 1.3rem;opacity:.65}
 .tile{flex:1;min-width:0;background:#151630;border-radius:14px;padding:9px 14px 10px;text-align:left}
 .tile .l{display:block;font-size:15px;font-weight:500;color:#B5B6C3;white-space:nowrap}
 .tile .w{display:block;font-size:22px;font-weight:700;white-space:nowrap;margin-top:1px}
+.tile .w.hidden-value{font-size:15px;font-weight:500;white-space:normal;color:#B5B6C3}
 .tile.empty{flex:0 0 46px;background:none;border:2px dashed #33354F;display:flex;align-items:center;justify-content:center;color:#93949E;font-size:26px;padding:0}
 .dots{position:absolute;left:0;right:0;bottom:13px;display:flex;justify-content:center;gap:12px}
 .dots i{width:10px;height:10px;border-radius:50%;background:#55576F}.dots i.on{background:#fff}
@@ -1553,7 +1554,7 @@ const MID=[null,{n:'{{Tagesverlauf}}',d:'{{Erzeugung je Stunde, dahinter die Pro
 {n:'{{Energiebalken und Tagesverlauf}}',d:'{{Balken wie auf der Ladepunktseite: Netz, Sonne, Akku}}',need:'grid'},
 {n:'{{Anlagen einzeln}}',d:'{{Leistung je PV-Anlage}}',need:'plants'}];
 const TILE=[{n:'{{Heute erzeugt}}',l:'{{HEUTE}}',w:kwh(V.today),need:'hist'},
-{n:'{{Rest heute}}',d:'{{Prognose für den Rest des Tages; entfällt abends}}',l:'{{REST HEUTE}}',w:kwh(V.rest),need:'fc'},
+{n:'{{Rest heute}}',d:'{{Prognose für den Rest des Tages; entfällt abends}}',l:'{{REST HEUTE}}',w:C.hideRest?'{{Ausgeblendet}}':kwh(V.rest),need:'fc',hiddenValue:C.hideRest},
 {n:'{{Morgen}}',d:'{{Prognose für morgen}}',l:'{{MORGEN}}',w:kwh(V.tom),need:'fc'},
 {n:'{{Prognose heute}}',d:'{{Prognose für den ganzen Tag}}',l:'{{PROGNOSE}}',w:kwh(V.fc),need:'hist'},
 {n:'{{Erzeugung}}',d:'{{jetzt}}',l:'{{ERZEUGUNG}}',w:kw(V.pv)+' kW'},{n:'{{Überschuss}}',d:'{{jetzt}}',l:'{{ÜBERSCHUSS}}',w:kw(V.sur)+' kW'},
@@ -1583,7 +1584,7 @@ $('aMid').innerHTML=m;
 const three=![st.t1,st.t2,st.t3].includes(9);
 $('aTiles').innerHTML=['t1','t2','t3'].map(k=>{const t={...TILE[st[k]]};if(three&&st[k]==5)t.l='{{ÜBRIG}}';return st[k]==9
 ?'<button type="button" class="area tile empty" data-slot="'+k+'" aria-label="{{Leere Kachel}}">+</button>'
-:'<button type="button" class="area tile" data-slot="'+k+'"><span class="l">'+t.l+'</span><span class="w">'+t.w+'</span></button>'}).join('');
+:'<button type="button" class="area tile" data-slot="'+k+'"><span class="l">'+t.l+'</span><span class="w'+(t.hiddenValue?' hidden-value':'')+'">'+t.w+'</span></button>'}).join('');
 document.querySelectorAll('.area').forEach(a=>{a.classList.toggle('sel',a.dataset.slot==cur);a.onclick=()=>pick(a.dataset.slot,1)});
 for(const k in st)f.elements[k].value=st[k];markDirty()}
 function markDirty(){const d=Object.keys(st).some(k=>st[k]!=S0[k])||peaks.some(i=>i.value!==i.defaultValue);
@@ -1720,10 +1721,11 @@ static void handleSolarEditor() {
   // fragt das Display nur ab, solange die Solarseite eingeschaltet ist.
   snprintf(json, sizeof(json),
            "{\"big\":%u,\"mid\":%u,\"t\":[%u,%u,%u],\"on\":%d,\"saved\":%d,\"has\":{\"bat\":%d,\"grid\":%d,\"plants\":%d,"
-           "\"hist\":%d,\"fc\":%d},\"v\":%s}",
+           "\"hist\":%d,\"fc\":%d},\"hideRest\":%d,\"v\":%s}",
            st.solarBig, mid, st.solarTile[0], st.solarTile[1], st.solarTile[2], st.solarPage, (int)web.arg("saved").toInt(),
            !data || s.batterySoc >= 0, !data || s.hasGrid, !data || !st.solarPage || solar.plantCount >= 2,
-           !data || !st.solarPage || solar.valid, !data || s.solarToday >= 0, values);
+           !data || !st.solarPage || solar.valid, !data || s.solarToday >= 0,
+           data && s.solarToday >= 0 && !s.showSolarRest(solar.valid), values);
   String h = page(SOLAR_EDITOR_HEAD);
   h.reserve(16384);
   addSolarPeakFields(h, st);

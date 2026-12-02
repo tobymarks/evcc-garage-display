@@ -318,6 +318,7 @@ static const lang::Pair PAIRS[] = {
      "The PV systems have changed or are unavailable. Reload the solar page."},
     {"Heute erzeugt", "Produced today"},
     {"Rest heute", "Remaining today"},
+    {"Ausgeblendet", "Hidden"},
     {"Prognose für den Rest des Tages; entfällt abends", "Forecast for the rest of the day; hidden in the evening"},
     {"Morgen", "Tomorrow"},
     {"Prognose für morgen", "Forecast for tomorrow"},
