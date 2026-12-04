@@ -73,6 +73,17 @@ hell, dunkel oder automatisch nach Sonnenstand. Die Helligkeit ist fest (ab Werk
 `/settings` in 10-%-Schritten einstellbar) – es gibt keine Nachtdimmung, in der Garage ist Licht, wenn jemand
 davorsteht.
 
+**Saisonale Deko:** Vom 1. Advent bis 27. Dezember fällt hinter den Inhalten leise Schnee, oben hängt eine bunte
+Lichterkette, Kacheln und Modusleiste tragen Schnee, Blitz und Sonne eine Mütze und der höchste Balken der
+Solarseite einen Stern. Beim Laden läuft die Lichterkette als Lauflicht – umso schneller, je mehr Leistung –, und
+beim Ladestart fliegt einmal ein Rentierschlitten durchs Bild. Farben mit Bedeutung und die Bedienung bleiben, wie
+sie sind. Ab Werk an; sobald in der Saison das erste Mal jemand vor dem Display steht (Antippen, `/wake` oder ein
+angestecktes Auto), fragt es mit „Frohe Weihnachten!“, ob die Deko bleiben soll. **Behalten** lässt sie bis zum
+27. Dezember, **Ausschalten** stellt sofort die gewohnte Anzeige her – für diese Weihnachtszeit; im nächsten Advent
+ist sie wieder da, und das Display fragt neu. Ohne Antwort fragt es höchstens dreimal, frühestens nach einer
+halben Stunde wieder. Dauerhaft ab- oder wieder einschalten lässt sie sich unter
+**Einstellungen → Bildschirm → Saisonale Deko** (wirkt sofort).
+
 **Wärmepumpe und Heizstab:** Bei Heizgeräten in evcc zeigt das Display statt Ladestand die Temperatur
 (z. B. „43,3 °C") und „Zieltemperatur erreicht" statt „Ladelimit erreicht".
 
@@ -208,7 +219,8 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
 - **Einstellungen im Heimnetz:** im Browser `http://evcc-garage.local:8080` aufrufen (leitet auf `/settings`).
   Unter „Ladepunktseite" und „Solarseite" lässt sich ein- und ausschalten, was das Display zeigt und was sich
   antippen lässt (Fahrzeug wechseln, Ladelimit, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
-  aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, Helligkeit und Bildschirm-Timeout wirken sofort.
+  aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, saisonale Deko, Helligkeit und Bildschirm-Timeout
+  wirken sofort.
   Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Name im Heimnetz oder am Schalter „Dimmen mit langsamer
   Taktung" starten das Display neu – der Knopf heißt dann „Speichern und neu starten". Oben steht, ob das Display
   evcc erreicht. Das WLAN bleibt unverändert.
@@ -242,7 +254,7 @@ Im Heimnetz unter `http://evcc-garage.local:8080`:
 | --- | --- |
 | `/settings` | Einstellungen ändern (wie im Portal, ohne WLAN) |
 | `/screenshot.bmp` | aktueller Bildschirminhalt |
-| `/preview?s=charging\|solar\|fast\|nocar\|nocarlow\|nocarfull\|night\|waiting\|start\|off\|stale&dark=0\|1` | zeigt 60 s lang einen Beispielzustand ([src/preview.cpp](src/preview.cpp)), die Solarseite mit `pv`, `pvmulti`, `pvnight`, `pvsummer` oder mit den echten Daten `pvlive` (`&cfg=1,2,0,9,2` zeigt sie mit anderen Bausteinen: große Zahl, Diagramm, drei Kacheln – die Nummern wie in [src/config.h](src/config.h)); `&title=…` setzt dazu einen anderen Namen in die Kopfzeile; `/preview` ohne Parameter beendet |
+| `/preview?s=charging\|solar\|fast\|nocar\|nocarlow\|nocarfull\|night\|waiting\|start\|off\|stale&dark=0\|1` | zeigt 60 s lang einen Beispielzustand ([src/preview.cpp](src/preview.cpp)), die Solarseite mit `pv`, `pvmulti`, `pvnight`, `pvsummer` oder mit den echten Daten `pvlive` (`&cfg=1,2,0,9,2` zeigt sie mit anderen Bausteinen: große Zahl, Diagramm, drei Kacheln – die Nummern wie in [src/config.h](src/config.h)); `&title=…` setzt dazu einen anderen Namen in die Kopfzeile; `&deco=1` zeigt die saisonale Deko auch außerhalb der Weihnachtszeit (ein ladender Zustand startet den Rentierschlitten), `&deco=0` blendet sie aus, `&ask=1` zeigt dazu den Weihnachtsgruß (die Antwort gilt nur für die Vorschau); `/preview` ohne Parameter beendet |
 | `/update` | Firmware-Version und Stand der automatischen Updates, auch Installationen, nach denen die neue Version nicht lief; `?check=1` prüft sofort, `?install=1` installiert eine gefundene neue Version sofort |
 | `/diag` | Diagnose, auch als Knopf „Diagnose herunterladen“ auf der Einstellungsseite (`/diag?download=1` liefert sie als Datei zum Anhängen an ein Issue; ohne Passwörter, WLAN-Namen, Adressen, Standort und Namen von Ladepunkten oder Fahrzeugen): Laufzeit, Neustartgrund, Zustand des Bildschirms, Flash-Baustein, freier Speicher und Stack des evcc-Tasks, Zustand beider Firmware-Plätze (und ob der Inhalt des anderen startfähig ist), die letzten acht Starts (Firmware, Platz, Grund), zurückgerollte und nicht gestartete Updates, der letzte gespeicherte Absturz, dazu Chip, Touch-Controller, Einstellungen, evcc-Version und was evcc je Ladepunkt liefert |
 | `/wake`, `/sleep` | Bildschirm an- bzw. ausschalten, siehe „Bildschirm von außen schalten" |
@@ -258,6 +270,13 @@ Screenshots der Website in `site/img`. Braucht clang und einmal `pio run`.
 Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktionen sind Schalter unter
 `/settings`.
 
+- **04.12.2026**
+  - Weihnachtszeit auf dem Display: Vom 1. Advent bis 27. Dezember schneit es leise hinter den Inhalten, oben
+    hängt eine bunte Lichterkette (beim Laden als Lauflicht), Blitz und Sonne tragen Mütze, und beim Ladestart
+    fliegt ein Rentierschlitten durchs Bild. Wer beim Laden auf die Leistung tippt, sieht sie ein paar Sekunden
+    lang in Rentierstärken. Ausnahmsweise ab Werk an: Beim ersten Kontakt fragt das Display „Frohe Weihnachten!
+    Weihnachtsdeko bis zum 27. Dezember behalten?“ – „Ausschalten“ stellt sofort die gewohnte Anzeige her, für
+    diese Weihnachtszeit. Dauerhaft schaltet sie der Schalter „Saisonale Deko“ unter `/settings` → Bildschirm ab.
 - **22.11.2026**
   - Startseite und Wischreihenfolge sind unabhängig wählbar. So können zwei Displays dieselben Ladepunkte
     in derselben Reihenfolge zeigen und jeweils mit einem anderen Ladepunkt starten (#54).

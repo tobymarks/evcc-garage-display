@@ -28,6 +28,7 @@
 #include "icons.h"
 #include "lang.h"
 #include "preview.h"
+#include "season.h"
 #include "settings.h"
 #include "sun.h"
 #include "ui.h"
@@ -89,6 +90,9 @@ static bool webWakeRequested = false;
 static EvccState previewState;
 static bool previewStale = false;
 static int previewDark = -1;  // -1 = Einstellung verwenden
+static int previewDeco = -1;  // saisonale Deko: -1 = Einstellung und Datum, 0 = aus, 1 = an
+static bool previewFly = false;  // ladender Beispielzustand: wie beim Ladebeginn den Rentierschlitten zeigen
+static bool previewAsk = false;  // ?ask=1: beim nächsten Zeichnen den Weihnachtsgruß zeigen
 static uint32_t previewUntil = 0;
 static bool previewLimit = false;  // Ladelimit in der Vorschau zeigen, auch wenn es ausgeschaltet ist
 static bool previewBoost = false;  // Boost-Knopf in der Vorschau zeigen, auch wenn er ausgeschaltet ist
@@ -98,6 +102,27 @@ static EvccSolar previewSolarData;
 static int8_t previewHour = -1;
 // Bausteine der Solarseite in der Vorschau (?cfg=groß,mitte,k1,k2,k3 oder ?surplus=0|1), -1 = Einstellung
 static int8_t previewSolarCfg[5] = {-1, -1, -1, -1, -1};
+
+// Weihnachtsgruß (ui::askDeco): Einmal je Saison fragt das Display, ob die Deko bleiben soll – sobald jemand
+// davorsteht, also beim Antippen, per /wake oder wenn ein Auto angesteckt wird.
+static constexpr uint32_t DECO_ASK_WINDOW_MS = 30000;   // so lange nach dem Anlass darf die Frage noch kommen
+static constexpr uint32_t DECO_ASK_QUIET_MS = 1500;     // erst, wenn der Finger so lange still ist
+static constexpr uint32_t DECO_ASK_PAUSE_MS = 1800000;  // ohne Antwort frühestens nach einer halben Stunde wieder
+static constexpr uint8_t DECO_ASK_MAX = 3;              // so oft ohne Antwort, dann bleibt die Deko ohne Frage an
+static uint32_t decoAskSince = 0;    // Anlass für die Frage, 0 = keiner
+static uint32_t decoAskedAt = 0;     // zuletzt gefragt, 0 = noch nicht seit dem Start
+static uint8_t decoAsks = 0;         // gezeigte Fragen seit dem Start
+static bool decoAskPreview = false;  // Frage aus der Vorschau: Die Antwort gilt nur dort
+
+static bool timeValid(time_t now = time(nullptr));
+
+// Jahr in Ortszeit; nur mit bekannter Uhrzeit sinnvoll
+static int localYear() {
+  const time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  return t.tm_year + 1900;
+}
 
 // ---------- WLAN-Einrichtung / Einstellungen ----------
 
@@ -127,6 +152,14 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!value("lon").isEmpty()) s.longitude = value("lon").toFloat();
   s.rotation = constrain(value("rot").toInt(), 0, 3);
   s.theme = constrain(value("theme").toInt(), 0, 2);
+  // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
+  const String deco = value("deco");
+  if (!deco.isEmpty()) {
+    const bool on = deco.toInt() != 0;
+    if (on != s.seasonDeco) s.decoOffYear = 0;  // von Hand geschaltet: gilt dauerhaft
+    if (on && !s.seasonDeco && timeValid()) s.decoYear = localYear();  // von Hand eingeschaltet: nicht mehr fragen
+    s.seasonDeco = on;
+  }
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
   s.autoUpdate = value("autoupd").toInt() != 0;
   // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
@@ -423,7 +456,7 @@ static void flash(const char* msg) {
 
 // ---------- Zustand aktualisieren ----------
 
-static bool timeValid(time_t now = time(nullptr)) { return now > 1700000000; }
+static bool timeValid(time_t now) { return now > 1700000000; }
 
 static bool previewActive() { return previewUntil && (int32_t)(previewUntil - millis()) > 0; }
 
@@ -433,6 +466,78 @@ static bool darkTheme() {
   if (s.theme == 1) return false;
   if (s.theme == 2) return true;
   return timeValid() && sun::elevation(time(nullptr), s.latitude, s.longitude) < NIGHT_SUN_ELEVATION;
+}
+
+// Saisonale Deko: eingeschaltet (ab Werk an) und Weihnachtszeit in Ortszeit
+static bool decoActive() {
+  if (previewActive() && previewDeco >= 0) return previewDeco;
+  if (!settings::get().seasonDeco || !timeValid()) return false;
+  const time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  return season::christmas(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+}
+
+// Jemand steht am Display: Anlass für den Weihnachtsgruß
+static void decoContact() { decoAskSince = millis() | 1; }
+
+// Weihnachtsgruß zeigen, wenn ein frischer Anlass da ist, der Bildschirm an ist und gerade nichts anderes läuft
+static void askDecoIfDue(bool screenOn, uint32_t now, uint32_t touched) {
+  if (!decoAskSince) return;
+  if (now - decoAskSince > DECO_ASK_WINDOW_MS) {
+    decoAskSince = 0;
+    return;
+  }
+  // Finger noch auf dem Display oder ein Befehl unterwegs: abwarten, solange der Anlass frisch ist
+  if (!screenOn || now - touched < DECO_ASK_QUIET_MS || anyPending()) return;
+  Settings& s = settings::get();
+  const bool due = !previewActive() && decoActive() && s.decoYear != localYear() &&
+                   !(decoAskedAt && now - decoAskedAt < DECO_ASK_PAUSE_MS);
+  if (due && decoAsks >= DECO_ASK_MAX) {  // oft genug gefragt: Die Deko bleibt, ohne weiter zu fragen
+    s.decoYear = localYear();
+    settings::save();
+  }
+  if (!due || decoAsks >= DECO_ASK_MAX) {
+    decoAskSince = 0;
+    return;
+  }
+  if (!ui::askDeco()) return;  // Auswahl offen oder Hinweisbildschirm: später
+  decoAskSince = 0;
+  decoAskedAt = now;
+  decoAsks++;
+  decoAskPreview = false;
+}
+
+static void onDecoAnswer(bool keep) {
+  if (decoAskPreview) {  // nur zum Ansehen: nichts speichern
+    decoAskPreview = false;
+    if (!keep) previewDeco = 0;
+    dirty = true;
+    return;
+  }
+  // Gefragt wird nur bei bekannter Uhrzeit, siehe decoActive()
+  Settings& s = settings::get();
+  s.decoYear = localYear();
+  if (!keep) {  // nur für diese Weihnachtszeit, siehe endDecoOptOut()
+    s.seasonDeco = false;
+    s.decoOffYear = s.decoYear;
+  }
+  settings::save();
+  dirty = true;
+}
+
+// „Ausschalten“ am Display gilt nur für diese Weihnachtszeit: Danach ist die Deko wieder an,
+// und im nächsten Advent fragt das Display neu. Dauerhaft aus schaltet sie der Schalter unter /settings.
+static void endDecoOptOut() {
+  Settings& s = settings::get();
+  if (!s.decoOffYear || !timeValid()) return;
+  const time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  if (!season::optOutOver(s.decoOffYear, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday)) return;
+  s.seasonDeco = true;
+  s.decoOffYear = 0;
+  settings::save();
 }
 
 // Prüft eine angefragte Änderung: reached = evcc meldet den gewünschten Wert.
@@ -478,6 +583,7 @@ static void updateState() {
   const uint32_t touched = display::lastTouchMs();
   const bool inUse = touched && millis() - touched < AUTO_SWITCH_AFTER_TOUCH_MS;
   int jumpTo = -1;  // Ladepunkt, an dem sich gerade etwas getan hat
+  int chargeStart = -1;  // Ladepunkt, an dem das Laden eben begonnen hat
   for (uint8_t i = 0; i < evcc::count(); i++) {
     const EvccState& st = states[i];
 
@@ -542,6 +648,8 @@ static void updateState() {
       // Diesen Ladepunkt zeigen – außer beim Abstecken; ein ladender hat Vorrang
       const bool interesting = (st.connected && !lastConnected[i]) || st.charging != lastCharging[i];
       if (interesting && (jumpTo < 0 || (st.charging && !states[jumpTo].charging))) jumpTo = i;
+      if (st.charging && !lastCharging[i]) chargeStart = i;
+      if (st.connected && !lastConnected[i]) decoContact();
       lastConnected[i] = st.connected;
       lastCharging[i] = st.charging;
       lastActivity = millis();
@@ -572,6 +680,8 @@ static void updateState() {
     strftime(clock, sizeof(clock), "%H:%M", &t);
   }
   ui::setNight(darkTheme());
+  endDecoOptOut();
+  ui::setDeco(decoActive());
   if (strcmp(clock, lastClock)) {
     strlcpy(lastClock, clock, sizeof(lastClock));
     dirty = true;
@@ -580,6 +690,8 @@ static void updateState() {
   if (previewUntil && !previewActive()) {
     previewUntil = 0;
     dirty = true;
+    if (decoAskPreview) ui::closeDecoAsk();
+    decoAskPreview = false;
   }
 
   if (dirty) {
@@ -634,6 +746,14 @@ static void updateState() {
       strftime(v.lastUpdate, sizeof(v.lastUpdate), "%H:%M", &t);
     }
     ui::render(v);
+    // Ladebeginn am gezeigten Ladepunkt; in der Vorschau beim Wechsel in einen ladenden Beispielzustand
+    if (example ? previewFly : chargeStart == current && !v.solar) ui::chargeStarted();
+    previewFly = false;
+    if (preview && previewAsk) {
+      ui::closeDecoAsk();
+      decoAskPreview = ui::askDeco();
+    }
+    previewAsk = false;
   }
 }
 
@@ -645,6 +765,7 @@ static void updateBacklight() {
   webWakeRequested = false;
   if (touchWake) lastActivity = now;
   if ((int32_t)(touched - lastActivity) > 0) lastActivity = touched;
+  if (deliberateWake) decoContact();
 
   const Settings& s = settings::get();
   const time_t wallTime = s.screenWindow.enabled && timeStarted ? time(nullptr) : 0;
@@ -664,6 +785,9 @@ static void updateBacklight() {
     const uint8_t home = settings::get().startPage;
     if (brightness == 0 && (startsOnSolar() || (home > 0 && home < START_SOLAR))) showStartPage();
   }
+  ui::setAwake(keepOn || brightness > 0);  // dunkel bewegt sich auch keine Deko
+  if (!keepOn) ui::closeDecoAsk();
+  askDecoIfDue(keepOn, now, touched);
 }
 
 // ---------- Netzwerkdienste ----------
@@ -680,7 +804,7 @@ static void handlePreview() {
     previewUntil = 0;
     dirty = true;
     web.send(200, "text/plain",
-             String("Vorschau beendet. Zustaende: ?s=") + preview::NAMES + "|pvlive [&dark=0|1]\n");
+             String("Vorschau beendet. Zustaende: ?s=") + preview::NAMES + "|pvlive [&dark=0|1] [&deco=0|1] [&ask=1]\n");
     return;
   }
   p.updatedMs = millis();
@@ -691,6 +815,9 @@ static void handlePreview() {
   previewBoost = !strncmp(web.arg("s").c_str(), "boost", 5);
   previewLimit = web.arg("s") == "limitsoc" || web.arg("s") == "limitkwh";
   previewDark = web.hasArg("dark") ? web.arg("dark").toInt() != 0 : -1;
+  previewAsk = web.hasArg("ask") && web.arg("ask").toInt() != 0;  // Weihnachtsgruß, zeigt dazu die Deko
+  previewDeco = web.hasArg("deco") ? web.arg("deco").toInt() != 0 : previewAsk ? 1 : -1;
+  previewFly = !previewSolar && p.connected && p.charging;
   for (int8_t& c : previewSolarCfg) c = -1;
   if (web.hasArg("cfg")) {
     // wie die Felder von /solar: große Zahl, Mitte, drei Kacheln
@@ -933,6 +1060,12 @@ static String diagDetails() {
            yesNo(st.hostname != HOSTNAME));
   s += buf;
   snprintf(buf, sizeof(buf), "WLAN-Kanal %d, Uhrzeit bekannt %s\n", (int)WiFi.channel(), yesNo(timeValid()));
+  s += buf;
+  snprintf(buf, sizeof(buf),
+           "Saisonale Deko %s, gerade zu sehen %s, Weihnachtsgruß erledigt für %u, am Display ausgeschaltet für %u, "
+           "seit dem Start %u-mal gefragt\n",
+           yesNo(st.seasonDeco), yesNo(decoActive()), (unsigned)st.decoYear, (unsigned)st.decoOffYear,
+           (unsigned)decoAsks);
   s += buf;
 
   s += "\nevcc\n";
@@ -1365,6 +1498,11 @@ static void handleSettings() {
   h += field("theme", tr("Design")) + "<select id=\"theme\" name=\"theme\">" +
        option(0, s.theme, tr("Automatisch: tagsüber hell, nachts dunkel")) + option(1, s.theme, tr("Immer hell")) +
        option(2, s.theme, tr("Immer dunkel")) + "</select>";
+  String decoHint = tr("Vom 1. Advent bis 27. Dezember: Schneeflocken, Lichterkette und ein Rentierschlitten, wenn das "
+                       "Laden beginnt.");
+  if (s.decoOffYear)
+    decoHint += String(" ") + tr("Am Display für diese Weihnachtszeit ausgeschaltet – im nächsten Advent ist sie wieder da.");
+  h += toggle("deco", s.seasonDeco, tr("Saisonale Deko"), decoHint.c_str());
   char lat[12], lon[12];
   snprintf(lat, sizeof(lat), "%.4f", s.latitude);
   snprintf(lon, sizeof(lon), "%.4f", s.longitude);
@@ -1860,6 +1998,7 @@ void setup() {
 
   ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected);
   ui::onMessageTap(closeSettings);
+  ui::onDecoAnswer(onDecoAnswer);
   ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), tr("WLAN-Verbindung wird aufgebaut"));
   lv_refr_now(nullptr);
   display::setBrightness(settings::backlight());  // erst einschalten, wenn ein Bild im Speicher steht

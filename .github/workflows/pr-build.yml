@@ -55,6 +55,8 @@ jobs:
           "$build/co2-limit"
           c++ -std=c++11 -Isrc tests/screen_schedule.cpp -o "$build/screen-schedule"
           "$build/screen-schedule"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/season.cpp -o "$build/season"
+          "$build/season"
           # Diese Tests kommen mit den jeweiligen Display-PRs hinzu.
           if [[ -f tests/backlight.cpp ]]; then
             c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/backlight.cpp -o "$build/backlight"
