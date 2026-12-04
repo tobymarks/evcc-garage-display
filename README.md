@@ -111,7 +111,16 @@ rest_command:
     url: "http://evcc-garage.local:8080/wake"
   garagendisplay_aus:
     url: "http://evcc-garage.local:8080/sleep"
+  garagendisplay_helligkeit:
+    url: "http://evcc-garage.local:8080/backlight?pct={{ pct }}"
 ```
+
+**Helligkeit von außen einstellen:** `garagendisplay_helligkeit` z. B. mit `pct: 30` aufrufen. Der Wert
+gilt bis zum nächsten Neustart, danach gilt wieder die gespeicherte Helligkeit. Ein ausgeschalteter
+Bildschirm bleibt aus und übernimmt den Wert beim nächsten Aufwachen. Auch Zeitfenster, Timeout und
+Taktung bleiben unverändert. Erlaubt sind ganze Zahlen von 10 bis 100, ohne weitere Parameter.
+Ungültige Werte oder Kombinationen mit `hz` oder `save` liefern HTTP 400. Zum Ausschalten `/sleep` nutzen.
+Bei manchen Displays kann eine niedrige Helligkeit mit der schnellen Taktung dunkel bleiben (#21).
 
 ## Modi
 
@@ -258,7 +267,7 @@ Im Heimnetz unter `http://evcc-garage.local:8080`:
 | `/update` | Firmware-Version und Stand der automatischen Updates, auch Installationen, nach denen die neue Version nicht lief; `?check=1` prüft sofort, `?install=1` installiert eine gefundene neue Version sofort |
 | `/diag` | Diagnose, auch als Knopf „Diagnose herunterladen“ auf der Einstellungsseite (`/diag?download=1` liefert sie als Datei zum Anhängen an ein Issue; ohne Passwörter, WLAN-Namen, Adressen, Standort und Namen von Ladepunkten oder Fahrzeugen): Laufzeit, Neustartgrund, Zustand des Bildschirms, Flash-Baustein, freier Speicher und Stack des evcc-Tasks, Zustand beider Firmware-Plätze (und ob der Inhalt des anderen startfähig ist), die letzten acht Starts (Firmware, Platz, Grund), zurückgerollte und nicht gestartete Updates, der letzte gespeicherte Absturz, dazu Chip, Touch-Controller, Einstellungen, evcc-Version und was evcc je Ladepunkt liefert |
 | `/wake`, `/sleep` | Bildschirm an- bzw. ausschalten, siehe „Bildschirm von außen schalten" |
-| `/backlight` | Taktung der Hintergrundbeleuchtung anzeigen; `?hz=1000` stellt sie bis zum nächsten Neustart um (100 bis 40000 Hz, ab Werk 20000), `?hz=150&save=1` speichert sie und startet das Display neu, sodass sie schon ab dem Start gilt (zurück mit `?hz=20000&save=1`). Zum Ausprobieren anderer Werte; für den üblichen Fall gibt es unter `/settings` den Schalter „Dimmen mit langsamer Taktung" |
+| `/backlight` | Helligkeit und Taktung anzeigen. `?pct=30` setzt die Helligkeit bis zum Neustart (10–100 %), ohne den Bildschirm zu wecken. Separat davon stellt `?hz=1000` die Taktung bis zum nächsten Neustart um (100 bis 40000 Hz, ab Werk 20000); `?hz=150&save=1` speichert sie und startet das Display neu (zurück mit `?hz=20000&save=1`). Unter `/settings` gibt es „Dimmen mit langsamer Taktung". |
 | `/wifiscan` | löst eine WLAN-Suche aus (Lasttest für die Bildausgabe) |
 
 Ohne Gerät: `./tools/sim/render.sh <Ordner> nocar charging …` rendert dieselben Beispielzustände mit der
