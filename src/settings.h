@@ -19,7 +19,8 @@ struct Settings {
   float longitude;
   uint8_t rotation;   // 0–3 (× 90°)
   uint8_t theme;      // 0 = automatisch, 1 = hell, 2 = dunkel
-  bool seasonDeco;    // Weihnachtszeit (1. Advent bis 6. Januar): Schnee, Lichterkette, Rentierschlitten; ab Werk an
+  bool seasonDeco;    // Weihnachtszeit (1. Advent bis 27. Dezember): Schnee, Lichterkette, Rentierschlitten; ab Werk an
+  uint16_t decoYear;  // Jahr, in dem die Frage nach der Weihnachtsdeko erledigt ist (beantwortet oder zu oft übergangen)
   uint8_t screenTimeoutMin;  // 0 = Bildschirm immer an
   screen::Window screenWindow;
   bool autoUpdate;           // neue Firmware selbst installieren

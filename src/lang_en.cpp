@@ -63,6 +63,11 @@ static const lang::Pair PAIRS[] = {
     // Saisonale Deko: Ladeleistung nach dem Antippen in Rentierstärken (wie PS)
     {"RS", "RP"},
     {"Lädt mit %d Rentierstärken", "Charging with %d reindeer power"},
+    // Weihnachtsgruß beim ersten Kontakt in der Saison
+    {"Frohe Weihnachten!", "Merry Christmas!"},
+    {"Weihnachtsdeko bis zum\n27. Dezember behalten?", "Keep the Christmas decorations\nuntil 27 December?"},
+    {"Ausschalten", "Turn off"},
+    {"Behalten", "Keep"},
     {"Genug Sonne – Start in %s", "Enough sun – starting in %s"},
     {"Wartet auf Sonnenüberschuss", "Waiting for solar surplus"},
     {"Wartet auf günstigen Zeitpunkt", "Waiting for the right time"},
@@ -230,8 +235,8 @@ static const lang::Pair PAIRS[] = {
     {"Immer hell", "Always light"},
     {"Immer dunkel", "Always dark"},
     {"Saisonale Deko", "Seasonal decorations"},
-    {"Vom 1. Advent bis 6. Januar: Schneeflocken, Lichterkette und ein Rentierschlitten, wenn das Laden beginnt.",
-     "From the first Sunday of Advent to 6 January: snowflakes, fairy lights and a reindeer sleigh when charging starts."},
+    {"Vom 1. Advent bis 27. Dezember: Schneeflocken, Lichterkette und ein Rentierschlitten, wenn das Laden beginnt.",
+     "From the first Sunday of Advent to 27 December: snowflakes, fairy lights and a reindeer sleigh when charging starts."},
     {"Standort", "Location"},
     {"Für Sonnenauf- und -untergang, grob genügt.", "For sunrise and sunset; a rough position is enough."},
     {"Breitengrad", "Latitude"},

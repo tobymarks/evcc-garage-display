@@ -172,6 +172,27 @@ static uint32_t rsStart;
 static lv_timer_t* rsTimer;
 static constexpr int STAR_EXT = 14;  // so weit ragt der Stern samt Schein über den Tagesverlauf hinaus
 
+// Weihnachtsgruß (ui::askDeco): Karte von der großen Zahl bis zur Unterkante der Modusleiste – was darunter steht,
+// verschwindet ganz, statt angeschnitten hervorzuschauen; die Statuszeile direkt unter der Zahl blendet sie dafür aus.
+// Darüber bleibt die Anzeige samt Deko leicht abgedunkelt sichtbar: Man sieht, worüber man entscheidet.
+// Antippen daneben schließt ohne Antwort. Knapp gehalten (gut 200 px), damit sie auch unter eine tief stehende Zahl passt.
+static constexpr int ASK_PAD = 20;
+static constexpr int ASK_BTN_H = 60;
+static constexpr int ASK_GAP = 12;
+// Abstand zur Unterkante der großen Zahl (das Komma reicht bis dorthin); die Schneehaube ragt 5 px hinauf
+static constexpr int ASK_CLEAR = 12;
+static constexpr lv_opa_t ASK_SCRIM = LV_OPA_30;
+static constexpr uint32_t ASK_TIMEOUT_MS = 60000;
+static lv_obj_t* ask;  // ganzer Bildschirm: fängt Berührungen ab
+static lv_obj_t* askCard;
+static lv_obj_t* lblAskTitle;
+static lv_obj_t* lblAskText;
+static lv_obj_t* btnAsk[2];  // 0 = Ausschalten, 1 = Behalten
+static lv_obj_t* lblAsk[2];
+static lv_timer_t* askTimer;
+static int askNatural;  // Höhe der Karte nach ihrem Inhalt
+static ui::DecoCallback decoCb;
+
 // Hinweisbildschirm
 // Auswahl des Ladelimits: liegt über dem Hauptbildschirm
 static constexpr int PICK_MAX = 9;
@@ -376,6 +397,15 @@ static void closePicker() {
   lv_timer_pause(pickTimer);
 }
 
+static bool askOpen() { return ask && !lv_obj_has_flag(ask, LV_OBJ_FLAG_HIDDEN); }
+
+static void closeAsk() {
+  if (!askOpen()) return;
+  lv_obj_add_flag(ask, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_style_opa(lblStatus, LV_OPA_COVER, 0);
+  lv_timer_pause(askTimer);
+}
+
 static bool co2Shown(const UiView& v) {
   return v.co2Button && v.state.valid && v.state.co2Limit.supported && v.wifiConnected &&
          !v.stale && !v.solar && !v.readOnly;
@@ -396,6 +426,7 @@ static void openPicker(Picker page) {
   if (page == Picker::Limit && !canOpenLimit(lastView)) return;
   pickFromCharging = pickPage == Picker::Charging && page != Picker::Charging;
   pickPage = page;
+  closeAsk();
   modePress.active = false;
   pickerEnergy = !lastView.state.socBased;
   if (page == Picker::Co2) {
@@ -842,6 +873,93 @@ static void buildPicker() {
   lv_timer_pause(pickTimer);
 }
 
+// Lage der Karte nach dem Layout des Mittelteils; nur Änderungen setzen, sonst stieße jede Runde die nächste an
+static void placeAsk() {
+  if (!askNatural) return;
+  static int lastY = -1, lastH = -1;
+  lv_area_t seg, hero;
+  lv_obj_get_coords(segBg, &seg);
+  lv_obj_get_coords(lv_obj_has_flag(contPower, LV_OBJ_FLAG_HIDDEN) ? contIdle : contPower, &hero);
+  const int bottom = seg.y2 + 1;
+  const int h = LV_MAX(askNatural, bottom - (hero.y2 + 1 + ASK_CLEAR));
+  if (h == lastH && bottom - h == lastY) return;
+  lastH = h;
+  lastY = bottom - h;
+  lv_obj_set_height(askCard, h);
+  lv_obj_set_y(askCard, lastY);
+}
+
+static void onAskAnswer(lv_event_t* e) {
+  const bool keep = (intptr_t)lv_event_get_user_data(e) == 1;
+  closeAsk();
+  if (decoCb) decoCb(keep);
+  if (!keep)
+    ui::setDeco(false);  // sofort wieder die gewohnte Anzeige
+  else if (deco::enabled() && !lv_obj_has_flag(contPower, LV_OBJ_FLAG_HIDDEN))
+    deco::fly(sleighLane());  // zum Dank einmal quer durchs Bild
+}
+
+static void buildAsk() {
+  ask = makeBox(scrMain);
+  lv_obj_set_size(ask, 480, 480);
+  lv_obj_set_style_bg_color(ask, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(ask, ASK_SCRIM, 0);
+  lv_obj_add_flag(ask, LV_OBJ_FLAG_CLICKABLE);         // fängt Berührungen ab, die Tasten darunter bleiben still
+  lv_obj_remove_flag(ask, LV_OBJ_FLAG_GESTURE_BUBBLE);  // kein Wischen zum nächsten Ladepunkt
+  lv_obj_add_event_cb(
+      ask, [](lv_event_t* e) { if (lv_event_get_target(e) == ask) closeAsk(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_flag(ask, LV_OBJ_FLAG_HIDDEN);
+
+  askCard = makeBox(ask);  // anklickbar: Antippen der Karte selbst schließt nicht
+  lv_obj_set_size(askCard, CONTENT_W, LV_SIZE_CONTENT);
+  lv_obj_set_x(askCard, MARGIN);
+  lv_obj_set_style_radius(askCard, 24, 0);
+  lv_obj_set_style_bg_opa(askCard, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(askCard, 1, 0);
+  lv_obj_set_style_pad_hor(askCard, ASK_PAD, 0);
+  lv_obj_set_style_pad_ver(askCard, 18, 0);
+  lv_obj_set_style_pad_row(askCard, 4, 0);
+  lv_obj_set_flex_flow(askCard, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(askCard, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  lblAskTitle = makeLabel(askCard, &font_32);
+  lv_label_set_text(lblAskTitle, tr("Frohe Weihnachten!"));
+  lblAskText = makeLabel(askCard, &font_22);
+  lv_obj_set_width(lblAskText, lv_pct(100));
+  lv_label_set_long_mode(lblAskText, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(lblAskText, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_line_space(lblAskText, 2, 0);
+  lv_label_set_text(lblAskText, tr("Weihnachtsdeko bis zum\n27. Dezember behalten?"));
+
+  lv_obj_t* row = makeBox(askCard);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(row, lv_pct(100), ASK_BTN_H);
+  lv_obj_set_style_margin_top(row, 12, 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(row, ASK_GAP, 0);
+  static const char* const TEXT[2] = {TR_KEY("Ausschalten"), TR_KEY("Behalten")};
+  for (int i = 0; i < 2; i++) {
+    btnAsk[i] = makeBox(row);
+    lv_obj_set_height(btnAsk[i], ASK_BTN_H);
+    lv_obj_set_flex_grow(btnAsk[i], 1);
+    lv_obj_set_style_radius(btnAsk[i], ASK_BTN_H / 2, 0);
+    lv_obj_add_event_cb(btnAsk[i], onAskAnswer, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lblAsk[i] = makeLabel(btnAsk[i], &font_24);
+    lv_label_set_text(lblAsk[i], tr(TEXT[i]));
+    lv_obj_center(lblAsk[i]);
+  }
+  // „Ausschalten“ mit Rahmen wie „Abbrechen“ in der Auswahl, „Behalten“ gefüllt wie der gewählte Modus
+  lv_obj_set_style_border_width(btnAsk[0], 1, 0);
+  lv_obj_set_style_bg_opa(btnAsk[0], LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(btnAsk[1], LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_opa(btnAsk[1], LV_OPA_80, LV_STATE_PRESSED);
+
+  deco::cover(askCard, deco::Cap::Tile);
+  lv_obj_add_event_cb(mid, [](lv_event_t*) { if (askOpen()) placeAsk(); }, LV_EVENT_LAYOUT_CHANGED, nullptr);
+  askTimer = lv_timer_create([](lv_timer_t*) { closeAsk(); }, ASK_TIMEOUT_MS, nullptr);
+  lv_timer_pause(askTimer);
+}
+
 static void onMessageClicked(lv_event_t*) {
   if (messageTapCb) messageTapCb();
 }
@@ -900,6 +1018,15 @@ static void applyTheme() {
   lv_obj_set_style_border_color(btnPickCancel, t.border, 0);
   lv_obj_set_style_bg_color(btnPickCancel, t.pressed, LV_STATE_PRESSED);
   lv_obj_set_style_text_color(lblPickCancel, t.text, 0);
+  lv_obj_set_style_bg_color(askCard, t.box, 0);
+  lv_obj_set_style_border_color(askCard, t.border, 0);
+  lv_obj_set_style_text_color(lblAskTitle, t.text, 0);
+  lv_obj_set_style_text_color(lblAskText, t.muted, 0);
+  lv_obj_set_style_border_color(btnAsk[0], t.border, 0);
+  lv_obj_set_style_bg_color(btnAsk[0], t.pressed, LV_STATE_PRESSED);
+  lv_obj_set_style_text_color(lblAsk[0], t.text, 0);
+  lv_obj_set_style_bg_color(btnAsk[1], t.activeBg, 0);
+  lv_obj_set_style_text_color(lblAsk[1], t.activeFg, 0);
   for (int i = 0; i < 3; i++) {
     lv_obj_set_style_bg_color(tile[i], t.box, 0);
     lv_obj_set_style_text_color(tileLabel[i], t.muted, 0);
@@ -1931,6 +2058,7 @@ void ui::setNight(bool value) {
 }
 
 void ui::setDeco(bool on) {
+  if (!on) closeAsk();
   if (on == deco::enabled()) return;
   deco::setEnabled(on);
   if (hasLastView) render(lastView);
@@ -1944,6 +2072,25 @@ void ui::chargeStarted() {
   deco::fly(sleighLane());
 }
 
+bool ui::askDeco() {
+  if (!deco::enabled() || !hasLastView || lv_screen_active() != scrMain || pickPage != Picker::Closed) return false;
+  modePress.active = false;
+  lv_obj_update_layout(scrMain);
+  if (!askNatural) askNatural = lv_obj_get_height(askCard);  // Text und Schrift ändern sich bis zum Neustart nicht
+  placeAsk();
+  lv_obj_set_style_opa(lblStatus, LV_OPA_TRANSP, 0);  // stünde sonst angeschnitten über der Karte
+  lv_obj_remove_flag(ask, LV_OBJ_FLAG_HIDDEN);
+  lv_timer_reset(askTimer);
+  lv_timer_resume(askTimer);
+  return true;
+}
+
+void ui::closeDecoAsk() { closeAsk(); }
+
+bool ui::decoAskOpen() { return askOpen(); }
+
+void ui::onDecoAnswer(DecoCallback cb) { decoCb = cb; }
+
 void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost,
                Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2) {
   limitCb = onLimit;
@@ -1955,6 +2102,7 @@ void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback 
   swipeCb = onSwipe;
   buildMain();
   buildPicker();
+  buildAsk();
   buildMessage();
   applyTheme();
   render(UiView());
@@ -1963,6 +2111,7 @@ void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback 
 
 void ui::showMessage(const char* icon, const char* title, const char* text) {
   closePicker();
+  closeAsk();
   modePress.active = false;
   lv_label_set_text(lblMsgIcon, icon);
   lv_label_set_text(lblMsgTitle, title);

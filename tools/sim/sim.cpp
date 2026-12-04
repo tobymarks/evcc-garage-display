@@ -75,19 +75,21 @@ int main(int argc, char** argv) {
       *sep = 0;
     }
     // "limitsoc+pick" – mit geöffneter Auswahl des Ladelimits; "+deco" mit saisonaler Deko,
-    // "+fly" dazu als Ladebeginn (Rentierschlitten mitten im Flug), "+rs" Ladeleistung angetippt
-    bool pick = false, deco = false, fly = false, rs = false;
+    // "+fly" dazu als Ladebeginn (Rentierschlitten mitten im Flug), "+rs" Ladeleistung angetippt,
+    // "+ask" mit dem Weihnachtsgruß
+    bool pick = false, deco = false, fly = false, rs = false, ask = false;
     if (char* plus = strchr(argv[i], '+')) {
       pick = strstr(plus, "+pick");
       fly = strstr(plus, "+fly");
       rs = strstr(plus, "+rs");
-      deco = fly || rs || strstr(plus, "+deco");
+      ask = strstr(plus, "+ask");
+      deco = fly || rs || ask || strstr(plus, "+deco");
       *plus = 0;
     }
     ui::setDeco(deco);
     v.limitButton = !strncmp(argv[i], "limit", 5) && strcmp(argv[i], "limit");
     const std::string file = std::string(argv[i]) + (pick ? "-pick" : "") +
-                             (fly ? "-fly" : rs ? "-rs" : deco ? "-deco" : "") +
+                             (fly ? "-fly" : rs ? "-rs" : ask ? "-ask" : deco ? "-deco" : "") +
                              (v.pageCount > 1 ? "-lp" + std::to_string(v.page + 1) : "");
     // "settings": Hinweis beim Öffnen der Einstellungen (Text wie in main.cpp)
     const bool settings = !strcmp(argv[i], "settings");
@@ -124,6 +126,7 @@ int main(int argc, char** argv) {
         ui::render(v);
         ui::showLimitPicker(pick);
         if (fly) ui::chargeStarted();
+        if (ask) ui::askDeco();
         if (rs) {  // wie ein Finger auf der großen Zahl
           lv_obj_update_layout(lv_screen_active());
           lv_point_t at = {200, 160};

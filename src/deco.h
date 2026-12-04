@@ -2,7 +2,7 @@
 
 #include <lvgl.h>
 
-// Saisonale Deko: zur Weihnachtszeit (1. Advent bis 6. Januar, Einstellung „Saisonale Deko“, ab Werk an)
+// Saisonale Deko: zur Weihnachtszeit (1. Advent bis 27. Dezember, Einstellung „Saisonale Deko“, ab Werk an)
 // fällt Schnee hinter den Inhalten, auf Kacheln und Modusleiste liegt Schnee, oben hängt eine bunte
 // Lichterkette, Blitz und Sonne tragen eine Mütze, der höchste Solarbalken einen Stern, und beim Ladestart
 // fliegt ein Rentierschlitten durchs Bild. Farben mit Bedeutung und die Bedienung bleiben unverändert.

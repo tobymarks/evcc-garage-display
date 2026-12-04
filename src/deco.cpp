@@ -23,7 +23,7 @@ constexpr float TAU = 6.2831853f;
 constexpr int FLAKES = 22;
 constexpr int MAX_AREAS = 10;
 constexpr int AVOID_PAD = 3;  // so weit bleiben Flocken von Text weg
-constexpr int MAX_AVOID = 16, MAX_COVER = 8, MAX_CAPS = 4, MAX_EXTEND = 2;
+constexpr int MAX_AVOID = 16, MAX_COVER = 8, MAX_CAPS = 5, MAX_EXTEND = 2;
 constexpr float SLEIGH_SCALE = 0.72f;  // wie in tools/gen_deco.py
 constexpr float FLY_S = 7.5f;          // so lange braucht der Schlitten über den Bildschirm
 constexpr int SPARKS = 40;

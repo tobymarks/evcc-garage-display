@@ -29,10 +29,11 @@ int main() {
   firstSundayOfAdvent(2028, 12, 3);  // 25. Dezember ist ein Montag: 4. Advent am 24.
   firstSundayOfAdvent(2025, 11, 30);
   assert(season::christmas(2026, 12, 24));
-  assert(season::christmas(2026, 12, 31));
-  assert(season::christmas(2027, 1, 1));
-  assert(season::christmas(2027, 1, 6));  // Heilige Drei Könige zählen noch
-  assert(!season::christmas(2027, 1, 7));
+  assert(season::christmas(2026, 12, 27));  // letzter Tag
+  assert(!season::christmas(2026, 12, 28));
+  assert(!season::christmas(2026, 12, 31));
+  assert(!season::christmas(2027, 1, 1));
+  assert(!season::christmas(2027, 1, 6));
   assert(!season::christmas(2026, 10, 31));
   assert(!season::christmas(2026, 7, 15));
   assert(!season::christmas(2026, 2, 1));

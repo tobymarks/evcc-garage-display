@@ -345,6 +345,73 @@ static void testChargingSettings() {
   touch(false, 300);  // let the page slide finish before the next test
 }
 
+// Weihnachtsgruß: Antworten, Antippen daneben und auf die Karte, Zeitablauf
+static int decoAnswers;
+static bool decoKept;
+
+static void testDecoAsk() {
+  ui::onDecoAnswer([](bool keep) { ++decoAnswers; decoKept = keep; });
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.state.valid = view.state.connected = view.state.charging = true;
+  view.state.mode = ChargeMode::Smart;
+  view.state.chargePower = 7400;
+  ui::setDeco(false);
+  ui::render(view);
+  assert(!ui::askDeco());  // ohne Deko keine Frage
+
+  ui::setDeco(true);
+  const int selections = selectionCount;
+  assert(ui::askDeco() && ui::decoAskOpen());
+  // Statuszeile unter der großen Zahl: unsichtbar, solange die Karte offen ist (stünde sonst angeschnitten darüber)
+  lv_obj_t* power = findLabel(lv_screen_active(), "7,4");
+  assert(power);
+  lv_obj_t* mid = lv_obj_get_parent(lv_obj_get_parent(power));
+  lv_obj_t* status = nullptr;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(mid); i++) {
+    lv_obj_t* o = lv_obj_get_child(mid, i);
+    if (lv_obj_check_type(o, &lv_label_class) && !strncmp(lv_label_get_text(o), "Lädt", 5)) status = o;
+  }
+  assert(status && lv_obj_get_style_opa(status, 0) == LV_OPA_TRANSP);
+  aimAt(findLabel(lv_screen_active(), "Frohe Weihnachten!"));
+  touch(true, 100);
+  touch(false, 100);
+  assert(ui::decoAskOpen() && decoAnswers == 0);  // Antippen der Karte schließt nicht
+  point = {240, 380};  // Modusleiste unter der Karte
+  touch(true, 100);
+  touch(false, 100);
+  assert(ui::decoAskOpen() && selectionCount == selections);
+  point = {240, 30};  // Kopfzeile: daneben
+  touch(true, 100);
+  touch(false, 100);
+  assert(!ui::decoAskOpen() && decoAnswers == 0);
+  assert(lv_obj_get_style_opa(status, 0) == LV_OPA_COVER);
+
+  assert(ui::askDeco());
+  aimAt(findLabel(lv_screen_active(), "Behalten"));
+  touch(true, 100);
+  touch(false, 100);
+  assert(!ui::decoAskOpen() && decoAnswers == 1 && decoKept);
+  assert(ui::askDeco());  // Deko bleibt an, eine weitere Frage ginge
+  aimAt(findLabel(lv_screen_active(), "Ausschalten"));
+  touch(true, 100);
+  touch(false, 100);
+  assert(!ui::decoAskOpen() && decoAnswers == 2 && !decoKept);
+  assert(!ui::askDeco());  // sofort zurück zur gewohnten Anzeige
+
+  ui::setDeco(true);
+  assert(ui::askDeco());
+  touch(false, 61000);  // ohne Antwort schließt sie sich nach einer Minute
+  assert(!ui::decoAskOpen() && decoAnswers == 2);
+  assert(ui::askDeco());
+  ui::setDeco(false);  // Saisonende oder Schalter in den Einstellungen
+  assert(!ui::decoAskOpen());
+  ui::onDecoAnswer(nullptr);
+  assert(selectionCount == selections);
+  puts("Christmas greeting touch tests passed");
+}
+
 int main() {
   lang::set(Lang::De);
   lv_init();
@@ -364,6 +431,7 @@ int main() {
   testEnergyFlowOrder();
   testLoadpointLayout();
   testChargingSettings();
+  testDecoAsk();
 
   UiView view;
   view.wifiConnected = true;

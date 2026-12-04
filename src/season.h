@@ -1,7 +1,7 @@
 #pragma once
 
-// Weihnachtszeit für die saisonale Deko: vom 1. Advent bis einschließlich 6. Januar (Heilige Drei Könige).
-// Nur Datumsrechnung, damit der Hosttest (tests/season.cpp) ohne Arduino auskommt.
+// Weihnachtszeit für die saisonale Deko: vom 1. Advent bis einschließlich 27. Dezember – danach schaltet sie sich
+// von selbst ab. Nur Datumsrechnung, damit der Hosttest (tests/season.cpp) ohne Arduino auskommt.
 namespace season {
 
 // Wochentag nach Sakamoto, 0 = Sonntag; m: 1–12
@@ -18,10 +18,11 @@ inline int firstAdvent(int y) {
   return 25 - (w == 0 ? 7 : w) - 21;
 }
 
+constexpr int LAST_DAY = 27;  // letzter Tag der Deko im Dezember
+
 inline bool christmas(int y, int m, int d) {
-  if (m == 1) return d <= 6;
   if (m == 11) return d - 30 >= firstAdvent(y);
-  if (m == 12) return d >= firstAdvent(y);
+  if (m == 12) return d >= firstAdvent(y) && d <= LAST_DAY;
   return false;
 }
 
