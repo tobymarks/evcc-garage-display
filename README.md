@@ -3,8 +3,10 @@
 Touch-Display neben dem Ladepunkt: zeigt die aktuelle Ladeleistung aus [evcc](https://evcc.io)
 und schaltet zwischen **Smart**, **Langsam** und **Schnell** um.
 
-<img src="site/img/garage-wall-800.jpg" width="480" alt="Visualisierung: Garagendisplay neben der Wallbox" />
-<img src="site/img/charging-dark.png" width="220" alt="Display beim Laden: 7,4 kW, 72 % Sonne" />
+<p>
+  <img src="site/img/garage-wall-800.jpg" width="332" alt="Visualisierung: Garagendisplay neben der Wallbox" />
+  <img src="site/img/charging-dark.png" width="220" alt="Display beim Laden: 7,4 kW, 72 % Sonne" />
+</p>
 
 [Mehr Bildschirmansichten](https://tobymarks.github.io/evcc-garage-display/#ansichten) ·
 [Im Browser installieren](https://tobymarks.github.io/evcc-garage-display/#installieren)
