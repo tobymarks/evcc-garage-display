@@ -48,6 +48,12 @@ void begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSw
 // Auswahl des Ladelimits öffnen bzw. schließen (öffnet sich sonst per Antippen des Limits)
 void showLimitPicker(bool show);
 void setNight(bool night);
+// Saisonale Deko (deco.h) zeigen; ob gerade Saison und sie eingeschaltet ist, entscheidet main
+void setDeco(bool on);
+// Bildschirm an: nur dann laufen die Animationen der Deko
+void setAwake(bool awake);
+// Am gezeigten Ladepunkt hat das Laden eben begonnen: Mit der Deko fliegt einmal der Rentierschlitten durchs Bild
+void chargeStarted();
 void render(const UiView& view);
 
 // Vollbild-Hinweis (WLAN-Einrichtung, Verbindungsaufbau, Update …)

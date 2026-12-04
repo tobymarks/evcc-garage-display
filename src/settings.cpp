@@ -21,6 +21,7 @@ void settings::load() {
   s.longitude = prefs.getFloat("lon", DEFAULT_LONGITUDE);
   s.rotation = prefs.getUChar("rot", DEFAULT_ROTATION);
   s.theme = prefs.getUChar("theme", DEFAULT_THEME);
+  s.seasonDeco = prefs.getBool("deco", true);
   s.screenTimeoutMin = prefs.getUChar("timeout", DEFAULT_SCREEN_TIMEOUT_MIN);
   s.screenWindow = screen::Window::fromStored(prefs.getUInt(SCREEN_WINDOW_KEY, 0));
   s.autoUpdate = prefs.getBool("autoupd", DEFAULT_AUTO_UPDATE);
@@ -74,6 +75,7 @@ void settings::save() {
   prefs.putFloat("lon", s.longitude);
   prefs.putUChar("rot", s.rotation);
   prefs.putUChar("theme", s.theme);
+  prefs.putBool("deco", s.seasonDeco);
   prefs.putUChar("timeout", s.screenTimeoutMin);
   prefs.putUInt(SCREEN_WINDOW_KEY, s.screenWindow.store());
   prefs.putBool("autoupd", s.autoUpdate);

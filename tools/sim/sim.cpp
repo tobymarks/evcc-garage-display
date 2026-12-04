@@ -74,14 +74,21 @@ int main(int argc, char** argv) {
       v.pageCount = count;
       *sep = 0;
     }
-    // "limitsoc+pick" – mit geöffneter Auswahl des Ladelimits
-    bool pick = false;
-    if (char* plus = strstr(argv[i], "+pick")) {
-      pick = true;
+    // "limitsoc+pick" – mit geöffneter Auswahl des Ladelimits; "+deco" mit saisonaler Deko,
+    // "+fly" dazu als Ladebeginn (Rentierschlitten mitten im Flug), "+rs" Ladeleistung angetippt
+    bool pick = false, deco = false, fly = false, rs = false;
+    if (char* plus = strchr(argv[i], '+')) {
+      pick = strstr(plus, "+pick");
+      fly = strstr(plus, "+fly");
+      rs = strstr(plus, "+rs");
+      deco = fly || rs || strstr(plus, "+deco");
       *plus = 0;
     }
+    ui::setDeco(deco);
     v.limitButton = !strncmp(argv[i], "limit", 5) && strcmp(argv[i], "limit");
-    const std::string file = std::string(argv[i]) + (pick ? "-pick" : "") + (v.pageCount > 1 ? "-lp" + std::to_string(v.page + 1) : "");
+    const std::string file = std::string(argv[i]) + (pick ? "-pick" : "") +
+                             (fly ? "-fly" : rs ? "-rs" : deco ? "-deco" : "") +
+                             (v.pageCount > 1 ? "-lp" + std::to_string(v.page + 1) : "");
     // "settings": Hinweis beim Öffnen der Einstellungen (Text wie in main.cpp)
     const bool settings = !strcmp(argv[i], "settings");
     if (settings) {
@@ -116,9 +123,18 @@ int main(int argc, char** argv) {
         ui::showMain();
         ui::render(v);
         ui::showLimitPicker(pick);
+        if (fly) ui::chargeStarted();
+        if (rs) {  // wie ein Finger auf der großen Zahl
+          lv_obj_update_layout(lv_screen_active());
+          lv_point_t at = {200, 160};
+          if (lv_obj_t* hit = lv_indev_search_obj(lv_screen_active(), &at)) lv_obj_send_event(hit, LV_EVENT_CLICKED, nullptr);
+        }
       }
-      now += 1000;
-      lv_timer_handler();  // Animationen (Wechsel des Ladepunkts) zu Ende laufen lassen
+      // Animationen (Wechsel des Ladepunkts) zu Ende laufen lassen; beim Ladebeginn 3,4 s in Schritten der Deko
+      for (int step = 0; step < (fly ? 85 : 1); step++) {
+        now += fly ? 40 : 1000;
+        lv_timer_handler();
+      }
       lv_obj_invalidate(lv_screen_active());
       lv_refr_now(nullptr);
       writeBmp(std::string(argv[1]) + "/" + file + (dark ? "-dark" : "-light") + ".bmp");

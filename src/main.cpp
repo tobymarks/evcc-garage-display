@@ -28,6 +28,7 @@
 #include "icons.h"
 #include "lang.h"
 #include "preview.h"
+#include "season.h"
 #include "settings.h"
 #include "sun.h"
 #include "ui.h"
@@ -89,6 +90,8 @@ static bool webWakeRequested = false;
 static EvccState previewState;
 static bool previewStale = false;
 static int previewDark = -1;  // -1 = Einstellung verwenden
+static int previewDeco = -1;  // saisonale Deko: -1 = Einstellung und Datum, 0 = aus, 1 = an
+static bool previewFly = false;  // ladender Beispielzustand: wie beim Ladebeginn den Rentierschlitten zeigen
 static uint32_t previewUntil = 0;
 static bool previewLimit = false;  // Ladelimit in der Vorschau zeigen, auch wenn es ausgeschaltet ist
 static bool previewBoost = false;  // Boost-Knopf in der Vorschau zeigen, auch wenn er ausgeschaltet ist
@@ -127,6 +130,9 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!value("lon").isEmpty()) s.longitude = value("lon").toFloat();
   s.rotation = constrain(value("rot").toInt(), 0, 3);
   s.theme = constrain(value("theme").toInt(), 0, 2);
+  // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
+  const String deco = value("deco");
+  if (!deco.isEmpty()) s.seasonDeco = deco.toInt() != 0;
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
   s.autoUpdate = value("autoupd").toInt() != 0;
   // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
@@ -435,6 +441,16 @@ static bool darkTheme() {
   return timeValid() && sun::elevation(time(nullptr), s.latitude, s.longitude) < NIGHT_SUN_ELEVATION;
 }
 
+// Saisonale Deko: eingeschaltet (ab Werk an) und Weihnachtszeit in Ortszeit
+static bool decoActive() {
+  if (previewActive() && previewDeco >= 0) return previewDeco;
+  if (!settings::get().seasonDeco || !timeValid()) return false;
+  const time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  return season::christmas(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+}
+
 // Prüft eine angefragte Änderung: reached = evcc meldet den gewünschten Wert.
 // Liefert eine Fehlermeldung, wenn der Befehl scheiterte oder evcc ihn nicht übernommen hat.
 static const char* checkPending(Command command, uint8_t i, bool reached, const char* failed, const char* refused) {
@@ -478,6 +494,7 @@ static void updateState() {
   const uint32_t touched = display::lastTouchMs();
   const bool inUse = touched && millis() - touched < AUTO_SWITCH_AFTER_TOUCH_MS;
   int jumpTo = -1;  // Ladepunkt, an dem sich gerade etwas getan hat
+  int chargeStart = -1;  // Ladepunkt, an dem das Laden eben begonnen hat
   for (uint8_t i = 0; i < evcc::count(); i++) {
     const EvccState& st = states[i];
 
@@ -542,6 +559,7 @@ static void updateState() {
       // Diesen Ladepunkt zeigen – außer beim Abstecken; ein ladender hat Vorrang
       const bool interesting = (st.connected && !lastConnected[i]) || st.charging != lastCharging[i];
       if (interesting && (jumpTo < 0 || (st.charging && !states[jumpTo].charging))) jumpTo = i;
+      if (st.charging && !lastCharging[i]) chargeStart = i;
       lastConnected[i] = st.connected;
       lastCharging[i] = st.charging;
       lastActivity = millis();
@@ -572,6 +590,7 @@ static void updateState() {
     strftime(clock, sizeof(clock), "%H:%M", &t);
   }
   ui::setNight(darkTheme());
+  ui::setDeco(decoActive());
   if (strcmp(clock, lastClock)) {
     strlcpy(lastClock, clock, sizeof(lastClock));
     dirty = true;
@@ -634,6 +653,9 @@ static void updateState() {
       strftime(v.lastUpdate, sizeof(v.lastUpdate), "%H:%M", &t);
     }
     ui::render(v);
+    // Ladebeginn am gezeigten Ladepunkt; in der Vorschau beim Wechsel in einen ladenden Beispielzustand
+    if (example ? previewFly : chargeStart == current && !v.solar) ui::chargeStarted();
+    previewFly = false;
   }
 }
 
@@ -664,6 +686,7 @@ static void updateBacklight() {
     const uint8_t home = settings::get().startPage;
     if (brightness == 0 && (startsOnSolar() || (home > 0 && home < START_SOLAR))) showStartPage();
   }
+  ui::setAwake(keepOn || brightness > 0);  // dunkel bewegt sich auch keine Deko
 }
 
 // ---------- Netzwerkdienste ----------
@@ -680,7 +703,7 @@ static void handlePreview() {
     previewUntil = 0;
     dirty = true;
     web.send(200, "text/plain",
-             String("Vorschau beendet. Zustaende: ?s=") + preview::NAMES + "|pvlive [&dark=0|1]\n");
+             String("Vorschau beendet. Zustaende: ?s=") + preview::NAMES + "|pvlive [&dark=0|1] [&deco=0|1]\n");
     return;
   }
   p.updatedMs = millis();
@@ -691,6 +714,8 @@ static void handlePreview() {
   previewBoost = !strncmp(web.arg("s").c_str(), "boost", 5);
   previewLimit = web.arg("s") == "limitsoc" || web.arg("s") == "limitkwh";
   previewDark = web.hasArg("dark") ? web.arg("dark").toInt() != 0 : -1;
+  previewDeco = web.hasArg("deco") ? web.arg("deco").toInt() != 0 : -1;
+  previewFly = !previewSolar && p.connected && p.charging;
   for (int8_t& c : previewSolarCfg) c = -1;
   if (web.hasArg("cfg")) {
     // wie die Felder von /solar: große Zahl, Mitte, drei Kacheln
@@ -933,6 +958,8 @@ static String diagDetails() {
            yesNo(st.hostname != HOSTNAME));
   s += buf;
   snprintf(buf, sizeof(buf), "WLAN-Kanal %d, Uhrzeit bekannt %s\n", (int)WiFi.channel(), yesNo(timeValid()));
+  s += buf;
+  snprintf(buf, sizeof(buf), "Saisonale Deko %s, gerade zu sehen %s\n", yesNo(st.seasonDeco), yesNo(decoActive()));
   s += buf;
 
   s += "\nevcc\n";
@@ -1365,6 +1392,9 @@ static void handleSettings() {
   h += field("theme", tr("Design")) + "<select id=\"theme\" name=\"theme\">" +
        option(0, s.theme, tr("Automatisch: tagsüber hell, nachts dunkel")) + option(1, s.theme, tr("Immer hell")) +
        option(2, s.theme, tr("Immer dunkel")) + "</select>";
+  h += toggle("deco", s.seasonDeco, tr("Saisonale Deko"),
+              tr("Vom 1. Advent bis 6. Januar: Schneeflocken, Lichterkette und ein Rentierschlitten, wenn das Laden "
+                 "beginnt."));
   char lat[12], lon[12];
   snprintf(lat, sizeof(lat), "%.4f", s.latitude);
   snprintf(lon, sizeof(lon), "%.4f", s.longitude);

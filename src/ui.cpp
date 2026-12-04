@@ -4,6 +4,7 @@
 #include <stdarg.h>
 
 #include "config.h"
+#include "deco.h"
 #include "fw_version.h"
 #include "icons.h"
 #include "lang.h"
@@ -162,6 +163,14 @@ static const ChargeMode SEG_MODES[3] = {ChargeMode::Smart, ChargeMode::Slow, Cha
 // "Smart" heißt wie in evcc; "Langsam" ist Smart mit "Immer laden".
 static const char* SEG_TEXT[3] = {TR_KEY("Smart"), TR_KEY("Langsam"), TR_KEY("Schnell")};
 static const char* SEG_SUB[3] = {TR_KEY("nur Sonne"), TR_KEY("lädt immer"), TR_KEY("volle Leistung")};
+
+// Saisonale Deko (deco.h): Antippen der Ladeleistung zeigt sie ein paar Sekunden lang in Rentierstärken (wie PS)
+static constexpr uint32_t RS_MS = 5000;
+static constexpr float RS_W = 735.5f;
+static bool rsActive = false;
+static uint32_t rsStart;
+static lv_timer_t* rsTimer;
+static constexpr int STAR_EXT = 14;  // so weit ragt der Stern samt Schein über den Tagesverlauf hinaus
 
 // Hinweisbildschirm
 // Auswahl des Ladelimits: liegt über dem Hauptbildschirm
@@ -363,6 +372,7 @@ static void closePicker() {
   if (pickPage == Picker::Closed) return;
   pickPage = Picker::Closed;
   lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN);
+  deco::setCovered(false);
   lv_timer_pause(pickTimer);
 }
 
@@ -395,6 +405,7 @@ static void openPicker(Picker page) {
   }
   renderPicker();
   lv_obj_remove_flag(picker, LV_OBJ_FLAG_HIDDEN);
+  deco::setCovered(true);
   lv_timer_reset(pickTimer);
   lv_timer_resume(pickTimer);
 }
@@ -481,6 +492,14 @@ static void onChartDraw(lv_event_t* e) {
     drawRect(layer, c.x1 + bar.x, base - bar.height, chartModel.width, bar.height, 6, bar.solid ? t.solar : t.border);
     if (bar.filled) drawRect(layer, c.x1 + bar.x, base - bar.filled, chartModel.width, bar.filled, 6, t.solar);
   }
+  // Saisonale Deko: Stern auf dem höchsten Balken (bei gleich hohen auf dem ersten)
+  if (deco::enabled() && chartModel.count > 0) {
+    int peak = 0;
+    for (int i = 1; i < chartModel.count; i++)
+      if (chartModel.bar[i].height > chartModel.bar[peak].height) peak = i;
+    const ChartBar& bar = chartModel.bar[peak];
+    deco::drawStar(layer, c.x1 + bar.x + chartModel.width / 2, base - bar.height - 4);
+  }
   for (int i = 0; i < chartModel.axisCount; i++)
     drawText(layer, chartModel.axisText[i], &font_16, t.muted, c.x1 + chartModel.axisX[i] - 20, base + 5, 40,
              LV_TEXT_ALIGN_CENTER);
@@ -516,9 +535,53 @@ static void centerVehicleRow(lv_event_t*) {
   if (delta) lv_obj_set_style_translate_y(rowVehicle, lv_obj_get_style_translate_y(rowVehicle, 0) + delta, 0);
 }
 
+// Ladeleistung in Rentierstärken: nur mit Deko, beim Laden und kurz nach dem Antippen
+static bool rsShown(const UiView& v) {
+  const EvccState& s = v.state;
+  return rsActive && lv_tick_elaps(rsStart) < RS_MS && deco::enabled() && !v.solar && s.valid && !v.stale &&
+         s.connected && s.charging && !s.heating;
+}
+
+static void onPowerClicked(lv_event_t*) {
+  if (!hasLastView) return;
+  rsActive = true;
+  rsStart = lv_tick_get();
+  if (!rsShown(lastView)) {
+    rsActive = false;
+    return;
+  }
+  lv_timer_reset(rsTimer);
+  lv_timer_resume(rsTimer);
+  ui::render(lastView);
+}
+
+static void onRsEnd(lv_timer_t* timer) {
+  lv_timer_pause(timer);
+  rsActive = false;
+  if (hasLastView) ui::render(lastView);
+}
+
+// Bahn des Rentierschlittens: mittig zwischen Fahrzeugzeile und Oberkante der Ziffern
+static int sleighLane() {
+  lv_obj_update_layout(scrMain);
+  lv_area_t a;
+  int top = HEADER_H;
+  if (!lv_obj_has_flag(rowVehicle, LV_OBJ_FLAG_HIDDEN)) {
+    lv_obj_get_coords(rowVehicle, &a);
+    top = a.y2 + 1;
+  }
+  lv_obj_get_content_coords(lblPower, &a);
+  int digits = a.y1;
+  lv_font_glyph_dsc_t g;
+  if (lv_font_get_glyph_dsc(&font_big, &g, '0', 0)) digits += font_big.line_height - font_big.base_line - g.box_h - g.ofs_y;
+  return (top + digits) / 2;
+}
+
 static void buildMain() {
   scrMain = lv_obj_create(nullptr);
   lv_obj_remove_flag(scrMain, LV_OBJ_FLAG_SCROLLABLE);
+  // Saisonale Deko: Schnee und Schlitten liegen hinter allem
+  deco::createBack(scrMain);
 
   // Kopfzeile (Titel lange drücken → Einstellungen)
   header = makeBox(scrMain);
@@ -589,6 +652,9 @@ static void buildMain() {
   lv_obj_set_flex_flow(contPower, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(contPower, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
   lv_obj_set_style_pad_column(contPower, 12, 0);
+  // Die Mütze der Deko ragt über das Symbol hinaus; Antippen zeigt mit Deko Rentierstärken
+  lv_obj_add_flag(contPower, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  lv_obj_add_event_cb(contPower, onPowerClicked, LV_EVENT_CLICKED, nullptr);
   lblPower = makeLabel(contPower, &font_big);
   lblUnit = makeLabel(contPower, &font_32);
   lv_label_set_text(lblUnit, "kW");
@@ -718,6 +784,20 @@ static void buildMain() {
     lv_obj_set_style_bg_opa(dot[i], LV_OPA_COVER, 0);
   }
   lv_obj_add_event_cb(mid, centerVehicleRow, LV_EVENT_LAYOUT_CHANGED, nullptr);
+
+  // Lichterkette über den Inhalten; die Auswahl des Ladelimits (buildPicker) liegt darüber
+  deco::createFront(scrMain);
+  for (lv_obj_t* o : {lblTitle, lblClock, lblIcons, btnBattery, lblVehicle, lblPower, lblUnit, lblBolt, lblIdleIcon,
+                      lblIdleText, lblStatus, chartBlock, plantsBlock, dots})
+    deco::avoid(o);
+  deco::cover(barBg);
+  deco::cover(btnLimit);
+  for (lv_obj_t* o : tile) deco::cover(o, deco::Cap::Tile);
+  deco::cover(segBg, deco::Cap::Pill);
+  deco::hat(lblBolt);
+  deco::extend(chartBlock, STAR_EXT);
+  rsTimer = lv_timer_create(onRsEnd, RS_MS, nullptr);
+  lv_timer_pause(rsTimer);
 }
 
 static void buildPicker() {
@@ -1696,12 +1776,17 @@ void ui::render(const UiView& v) {
   if (pageChanged || v.solar != lastView.solar) modePress.active = false;
   if (v.readOnly != lastView.readOnly) closePicker();
   if (!canStop(v)) modePress.stopArmed = false;
+  if (pageChanged || v.solar != lastView.solar) deco::land();  // die Bahn des Schlittens gilt nur für seine Seite
   lastView = v;
   hasLastView = true;
   const EvccState& s = v.state;
   const Theme& t = *theme;
   const bool live = s.valid && !v.stale;
   char buf[64];
+  deco::setCharging(!v.solar && live && s.connected && s.charging, s.chargePower / 1000.0f);
+  const bool rs = rsShown(v);
+  const char* unit = rs ? tr("RS") : "kW";
+  if (strcmp(lv_label_get_text(lblUnit), unit)) lv_label_set_text(lblUnit, unit);
 
   const bool shared = co2Shown(v);
   const bool limit = limitShown(v);
@@ -1783,7 +1868,7 @@ void ui::render(const UiView& v) {
   setVisible(contPower, showPower || house);
   setVisible(contIdle, !showPower && !house);
   if (showPower) {
-    formatDecimal(buf, sizeof(buf), s.chargePower / 1000.0f);
+    formatDecimal(buf, sizeof(buf), s.chargePower / (rs ? RS_W : 1000.0f));
     lv_label_set_text(lblPower, buf);
     lv_obj_set_style_text_color(lblPower, live && s.charging ? t.text : t.muted, 0);
     setBigIcon(ICON_BOLT);
@@ -1809,6 +1894,8 @@ void ui::render(const UiView& v) {
 
   lv_color_t statusColor;
   renderStatus(v, house, buf, sizeof(buf), statusColor);
+  if (rs && lv_color_eq(statusColor, t.muted))  // eine Warnung geht vor
+    snprintf(buf, sizeof(buf), tr("Lädt mit %d Rentierstärken"), (int)lroundf(s.chargePower / RS_W));
   lv_label_set_text(lblStatus, buf);
   lv_obj_set_style_text_color(lblStatus, statusColor, 0);
 
@@ -1838,8 +1925,23 @@ void ui::setNight(bool value) {
   if (value == night) return;
   night = value;
   theme = night ? &DARK : &LIGHT;
+  deco::setNight(night);
   applyTheme();
   if (hasLastView) render(lastView);
+}
+
+void ui::setDeco(bool on) {
+  if (on == deco::enabled()) return;
+  deco::setEnabled(on);
+  if (hasLastView) render(lastView);
+}
+
+void ui::setAwake(bool awake) { deco::setAwake(awake); }
+
+void ui::chargeStarted() {
+  const UiView& v = lastView;
+  if (!deco::enabled() || !hasLastView || v.solar || !v.state.valid || v.stale || !v.state.charging) return;
+  deco::fly(sleighLane());
 }
 
 void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost,
