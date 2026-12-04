@@ -26,4 +26,8 @@ inline bool christmas(int y, int m, int d) {
   return false;
 }
 
+// „Ausschalten“ beim Weihnachtsgruß gilt nur für die Weihnachtszeit des Jahres offYear (0 = nicht ausgeschaltet):
+// true, sobald sie vorbei ist – dann ist die Deko wieder an, und im nächsten Advent fragt das Display neu
+inline bool optOutOver(int offYear, int y, int m, int d) { return offYear && !(y == offYear && christmas(y, m, d)); }
+
 }  // namespace season

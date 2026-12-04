@@ -76,9 +76,10 @@ Lichterkette, Kacheln und Modusleiste tragen Schnee, Blitz und Sonne eine Mütze
 Solarseite einen Stern. Beim Laden läuft die Lichterkette als Lauflicht – umso schneller, je mehr Leistung –, und
 beim Ladestart fliegt einmal ein Rentierschlitten durchs Bild. Farben mit Bedeutung und die Bedienung bleiben, wie
 sie sind. Ab Werk an; sobald in der Saison das erste Mal jemand vor dem Display steht (Antippen, `/wake` oder ein
-angestecktes Auto), fragt es mit „Frohe Weihnachten!“, ob die Deko bleiben soll – **Ausschalten** stellt sofort
-die gewohnte Anzeige her, **Behalten** lässt sie bis zum 27. Dezember. Ohne Antwort fragt es höchstens dreimal,
-frühestens nach einer halben Stunde wieder. Ändern lässt sich das jederzeit unter
+angestecktes Auto), fragt es mit „Frohe Weihnachten!“, ob die Deko bleiben soll. **Behalten** lässt sie bis zum
+27. Dezember, **Ausschalten** stellt sofort die gewohnte Anzeige her – für diese Weihnachtszeit; im nächsten Advent
+ist sie wieder da, und das Display fragt neu. Ohne Antwort fragt es höchstens dreimal, frühestens nach einer
+halben Stunde wieder. Dauerhaft ab- oder wieder einschalten lässt sie sich unter
 **Einstellungen → Bildschirm → Saisonale Deko** (wirkt sofort).
 
 **Wärmepumpe und Heizstab:** Bei Heizgeräten in evcc zeigt das Display statt Ladestand die Temperatur
@@ -272,8 +273,8 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
     hängt eine bunte Lichterkette (beim Laden als Lauflicht), Blitz und Sonne tragen Mütze, und beim Ladestart
     fliegt ein Rentierschlitten durchs Bild. Wer beim Laden auf die Leistung tippt, sieht sie ein paar Sekunden
     lang in Rentierstärken. Ausnahmsweise ab Werk an: Beim ersten Kontakt fragt das Display „Frohe Weihnachten!
-    Weihnachtsdeko bis zum 27. Dezember behalten?“ – „Ausschalten“ stellt sofort die gewohnte Anzeige her. Danach
-    schaltet der Schalter „Saisonale Deko“ unter `/settings` → Bildschirm sie jederzeit ab oder wieder an.
+    Weihnachtsdeko bis zum 27. Dezember behalten?“ – „Ausschalten“ stellt sofort die gewohnte Anzeige her, für
+    diese Weihnachtszeit. Dauerhaft schaltet sie der Schalter „Saisonale Deko“ unter `/settings` → Bildschirm ab.
 - **22.11.2026**
   - Startseite und Wischreihenfolge sind unabhängig wählbar. So können zwei Displays dieselben Ladepunkte
     in derselben Reihenfolge zeigen und jeweils mit einem anderen Ladepunkt starten (#54).

@@ -237,6 +237,8 @@ static const lang::Pair PAIRS[] = {
     {"Saisonale Deko", "Seasonal decorations"},
     {"Vom 1. Advent bis 27. Dezember: Schneeflocken, Lichterkette und ein Rentierschlitten, wenn das Laden beginnt.",
      "From the first Sunday of Advent to 27 December: snowflakes, fairy lights and a reindeer sleigh when charging starts."},
+    {"Am Display für diese Weihnachtszeit ausgeschaltet – im nächsten Advent ist sie wieder da.",
+     "Turned off on the display for this Christmas season – it will be back next Advent."},
     {"Standort", "Location"},
     {"Für Sonnenauf- und -untergang, grob genügt.", "For sunrise and sunset; a rough position is enough."},
     {"Breitengrad", "Latitude"},

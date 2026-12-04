@@ -35,6 +35,13 @@ int main() {
   assert(!season::christmas(2027, 1, 1));
   assert(!season::christmas(2027, 1, 6));
   assert(!season::christmas(2026, 10, 31));
+  // „Ausschalten“ am Display gilt nur bis zum Ende dieser Weihnachtszeit
+  assert(!season::optOutOver(0, 2026, 12, 28));
+  assert(!season::optOutOver(2026, 2026, 11, 29));
+  assert(!season::optOutOver(2026, 2026, 12, 27));
+  assert(season::optOutOver(2026, 2026, 12, 28));
+  assert(season::optOutOver(2026, 2027, 1, 1));
+  assert(season::optOutOver(2026, 2027, 11, 28));
   assert(!season::christmas(2026, 7, 15));
   assert(!season::christmas(2026, 2, 1));
   puts("season: ok");

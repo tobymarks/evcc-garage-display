@@ -156,6 +156,7 @@ static bool applySettings(std::function<String(const char*)> value) {
   const String deco = value("deco");
   if (!deco.isEmpty()) {
     const bool on = deco.toInt() != 0;
+    if (on != s.seasonDeco) s.decoOffYear = 0;  // von Hand geschaltet: gilt dauerhaft
     if (on && !s.seasonDeco && timeValid()) s.decoYear = localYear();  // von Hand eingeschaltet: nicht mehr fragen
     s.seasonDeco = on;
   }
@@ -514,11 +515,29 @@ static void onDecoAnswer(bool keep) {
     dirty = true;
     return;
   }
+  // Gefragt wird nur bei bekannter Uhrzeit, siehe decoActive()
   Settings& s = settings::get();
-  if (timeValid()) s.decoYear = localYear();
-  if (!keep) s.seasonDeco = false;
+  s.decoYear = localYear();
+  if (!keep) {  // nur für diese Weihnachtszeit, siehe endDecoOptOut()
+    s.seasonDeco = false;
+    s.decoOffYear = s.decoYear;
+  }
   settings::save();
   dirty = true;
+}
+
+// „Ausschalten“ am Display gilt nur für diese Weihnachtszeit: Danach ist die Deko wieder an,
+// und im nächsten Advent fragt das Display neu. Dauerhaft aus schaltet sie der Schalter unter /settings.
+static void endDecoOptOut() {
+  Settings& s = settings::get();
+  if (!s.decoOffYear || !timeValid()) return;
+  const time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  if (!season::optOutOver(s.decoOffYear, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday)) return;
+  s.seasonDeco = true;
+  s.decoOffYear = 0;
+  settings::save();
 }
 
 // Prüft eine angefragte Änderung: reached = evcc meldet den gewünschten Wert.
@@ -661,6 +680,7 @@ static void updateState() {
     strftime(clock, sizeof(clock), "%H:%M", &t);
   }
   ui::setNight(darkTheme());
+  endDecoOptOut();
   ui::setDeco(decoActive());
   if (strcmp(clock, lastClock)) {
     strlcpy(lastClock, clock, sizeof(lastClock));
@@ -1042,8 +1062,10 @@ static String diagDetails() {
   snprintf(buf, sizeof(buf), "WLAN-Kanal %d, Uhrzeit bekannt %s\n", (int)WiFi.channel(), yesNo(timeValid()));
   s += buf;
   snprintf(buf, sizeof(buf),
-           "Saisonale Deko %s, gerade zu sehen %s, Weihnachtsgruß erledigt für %u, seit dem Start %u-mal gefragt\n",
-           yesNo(st.seasonDeco), yesNo(decoActive()), (unsigned)st.decoYear, (unsigned)decoAsks);
+           "Saisonale Deko %s, gerade zu sehen %s, Weihnachtsgruß erledigt für %u, am Display ausgeschaltet für %u, "
+           "seit dem Start %u-mal gefragt\n",
+           yesNo(st.seasonDeco), yesNo(decoActive()), (unsigned)st.decoYear, (unsigned)st.decoOffYear,
+           (unsigned)decoAsks);
   s += buf;
 
   s += "\nevcc\n";
@@ -1476,9 +1498,11 @@ static void handleSettings() {
   h += field("theme", tr("Design")) + "<select id=\"theme\" name=\"theme\">" +
        option(0, s.theme, tr("Automatisch: tagsüber hell, nachts dunkel")) + option(1, s.theme, tr("Immer hell")) +
        option(2, s.theme, tr("Immer dunkel")) + "</select>";
-  h += toggle("deco", s.seasonDeco, tr("Saisonale Deko"),
-              tr("Vom 1. Advent bis 27. Dezember: Schneeflocken, Lichterkette und ein Rentierschlitten, wenn das "
-                 "Laden beginnt."));
+  String decoHint = tr("Vom 1. Advent bis 27. Dezember: Schneeflocken, Lichterkette und ein Rentierschlitten, wenn das "
+                       "Laden beginnt.");
+  if (s.decoOffYear)
+    decoHint += String(" ") + tr("Am Display für diese Weihnachtszeit ausgeschaltet – im nächsten Advent ist sie wieder da.");
+  h += toggle("deco", s.seasonDeco, tr("Saisonale Deko"), decoHint.c_str());
   char lat[12], lon[12];
   snprintf(lat, sizeof(lat), "%.4f", s.latitude);
   snprintf(lon, sizeof(lon), "%.4f", s.longitude);
