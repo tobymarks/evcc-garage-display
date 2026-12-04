@@ -1,8 +1,22 @@
 #pragma once
 
+#include <stdint.h>
+
 // Weihnachtszeit für die saisonale Deko: vom 1. Advent bis einschließlich 27. Dezember – danach schaltet sie sich
-// von selbst ab. Nur Datumsrechnung, damit der Hosttest (tests/season.cpp) ohne Arduino auskommt.
+// von selbst ab. Ohne Arduino nutzbar, damit tests/season.cpp auf dem Host läuft.
 namespace season {
+
+inline bool contactFresh(bool pending, uint32_t since, uint32_t now, uint32_t window) {
+  return pending && now - since <= window;
+}
+
+// Eine gespeicherte Saisonpause (deco=false, decoOffYear!=0) ist kein dauerhaftes Aus.
+inline bool enabledInSettings(bool enabled, uint16_t offYear) { return enabled || offYear != 0; }
+inline void setEnabledInSettings(bool on, bool& enabled, uint16_t& offYear) {
+  if (on == enabledInSettings(enabled, offYear)) return;
+  enabled = on;
+  offYear = 0;
+}
 
 // Wochentag nach Sakamoto, 0 = Sonntag; m: 1–12
 inline int weekday(int y, int m, int d) {
