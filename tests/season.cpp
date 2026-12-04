@@ -21,8 +21,32 @@ static void firstSundayOfAdvent(int y, int m, int d) {
     assert(!season::christmas(y, 11, 30));
 }
 
+static void greetingWindow() {
+  assert(season::contactFresh(true, 100, 100, 30000));  // Anlass und Prüfung im selben Durchlauf
+  assert(season::contactFresh(true, 0, 0, 30000));      // Millis-Überlauf ist kein fehlender Anlass
+  assert(!season::contactFresh(false, 0, 0, 30000));
+  assert(season::contactFresh(true, UINT32_MAX, 0, 30000));
+  assert(season::contactFresh(true, 100, 30100, 30000));
+  assert(!season::contactFresh(true, 100, 30101, 30000));
+}
+
+static void lastingPreference() {
+  bool enabled = false;
+  uint16_t pausedYear = 2026;  // bereits gespeicherte Saisonpause
+  assert(season::enabledInSettings(enabled, pausedYear));
+  season::setEnabledInSettings(true, enabled, pausedYear);
+  assert(!enabled && pausedYear == 2026);  // Speichern ohne Änderung lässt die Pause stehen
+  season::setEnabledInSettings(false, enabled, pausedYear);
+  assert(!enabled && pausedYear == 0);  // ein Speichervorgang reicht für dauerhaft aus
+  assert(!season::enabledInSettings(enabled, pausedYear));
+  season::setEnabledInSettings(true, enabled, pausedYear);
+  assert(enabled && pausedYear == 0);
+}
+
 int main() {
   weekdays();
+  greetingWindow();
+  lastingPreference();
   firstSundayOfAdvent(2026, 11, 29);
   firstSundayOfAdvent(2022, 11, 27);  // 25. Dezember ist ein Sonntag: 4. Advent am 18.
   firstSundayOfAdvent(2027, 11, 28);

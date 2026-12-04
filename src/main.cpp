@@ -109,7 +109,8 @@ static constexpr uint32_t DECO_ASK_WINDOW_MS = 30000;   // so lange nach dem Anl
 static constexpr uint32_t DECO_ASK_QUIET_MS = 1500;     // erst, wenn der Finger so lange still ist
 static constexpr uint32_t DECO_ASK_PAUSE_MS = 1800000;  // ohne Antwort frühestens nach einer halben Stunde wieder
 static constexpr uint8_t DECO_ASK_MAX = 3;              // so oft ohne Antwort, dann bleibt die Deko ohne Frage an
-static uint32_t decoAskSince = 0;    // Anlass für die Frage, 0 = keiner
+static uint32_t decoAskSince = 0;    // Zeitpunkt des Anlasses für die Frage
+static bool decoAskPending = false;  // millis() darf auch 0 sein
 static uint32_t decoAskedAt = 0;     // zuletzt gefragt, 0 = noch nicht seit dem Start
 static uint8_t decoAsks = 0;         // gezeigte Fragen seit dem Start
 static bool decoAskPreview = false;  // Frage aus der Vorschau: Die Antwort gilt nur dort
@@ -156,9 +157,9 @@ static bool applySettings(std::function<String(const char*)> value) {
   const String deco = value("deco");
   if (!deco.isEmpty()) {
     const bool on = deco.toInt() != 0;
-    if (on != s.seasonDeco) s.decoOffYear = 0;  // von Hand geschaltet: gilt dauerhaft
-    if (on && !s.seasonDeco && timeValid()) s.decoYear = localYear();  // von Hand eingeschaltet: nicht mehr fragen
-    s.seasonDeco = on;
+    if (on && !season::enabledInSettings(s.seasonDeco, s.decoOffYear) && timeValid())
+      s.decoYear = localYear();  // von Hand eingeschaltet: nicht mehr fragen
+    season::setEnabledInSettings(on, s.seasonDeco, s.decoOffYear);
   }
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
   s.autoUpdate = value("autoupd").toInt() != 0;
@@ -460,6 +461,15 @@ static bool timeValid(time_t now) { return now > 1700000000; }
 
 static bool previewActive() { return previewUntil && (int32_t)(previewUntil - millis()) > 0; }
 
+static void endPreview() {
+  previewUntil = 0;
+  dirty = true;
+  if (decoAskPreview) ui::closeDecoAsk();
+  decoAskPreview = false;
+  previewAsk = false;
+  previewFly = false;
+}
+
 static bool darkTheme() {
   if (previewActive() && previewDark >= 0) return previewDark;
   const Settings& s = settings::get();
@@ -479,13 +489,15 @@ static bool decoActive() {
 }
 
 // Jemand steht am Display: Anlass für den Weihnachtsgruß
-static void decoContact() { decoAskSince = millis() | 1; }
+static void decoContact(uint32_t now) {
+  decoAskSince = now;
+  decoAskPending = true;
+}
 
 // Weihnachtsgruß zeigen, wenn ein frischer Anlass da ist, der Bildschirm an ist und gerade nichts anderes läuft
 static void askDecoIfDue(bool screenOn, uint32_t now, uint32_t touched) {
-  if (!decoAskSince) return;
-  if (now - decoAskSince > DECO_ASK_WINDOW_MS) {
-    decoAskSince = 0;
+  if (!season::contactFresh(decoAskPending, decoAskSince, now, DECO_ASK_WINDOW_MS)) {
+    decoAskPending = false;
     return;
   }
   // Finger noch auf dem Display oder ein Befehl unterwegs: abwarten, solange der Anlass frisch ist
@@ -498,11 +510,11 @@ static void askDecoIfDue(bool screenOn, uint32_t now, uint32_t touched) {
     settings::save();
   }
   if (!due || decoAsks >= DECO_ASK_MAX) {
-    decoAskSince = 0;
+    decoAskPending = false;
     return;
   }
   if (!ui::askDeco()) return;  // Auswahl offen oder Hinweisbildschirm: später
-  decoAskSince = 0;
+  decoAskPending = false;
   decoAskedAt = now;
   decoAsks++;
   decoAskPreview = false;
@@ -649,7 +661,7 @@ static void updateState() {
       const bool interesting = (st.connected && !lastConnected[i]) || st.charging != lastCharging[i];
       if (interesting && (jumpTo < 0 || (st.charging && !states[jumpTo].charging))) jumpTo = i;
       if (st.charging && !lastCharging[i]) chargeStart = i;
-      if (st.connected && !lastConnected[i]) decoContact();
+      if (st.connected && !lastConnected[i]) decoContact(millis());
       lastConnected[i] = st.connected;
       lastCharging[i] = st.charging;
       lastActivity = millis();
@@ -687,12 +699,7 @@ static void updateState() {
     dirty = true;
   }
 
-  if (previewUntil && !previewActive()) {
-    previewUntil = 0;
-    dirty = true;
-    if (decoAskPreview) ui::closeDecoAsk();
-    decoAskPreview = false;
-  }
+  if (previewUntil && !previewActive()) endPreview();
 
   if (dirty) {
     dirty = false;
@@ -765,7 +772,7 @@ static void updateBacklight() {
   webWakeRequested = false;
   if (touchWake) lastActivity = now;
   if ((int32_t)(touched - lastActivity) > 0) lastActivity = touched;
-  if (deliberateWake) decoContact();
+  if (deliberateWake) decoContact(now);
 
   const Settings& s = settings::get();
   const time_t wallTime = s.screenWindow.enabled && timeStarted ? time(nullptr) : 0;
@@ -801,8 +808,7 @@ static void handlePreview() {
   previewSolar = previewLive || preview::solarScene(name.c_str(), p, previewSolarData, previewHour);
   if (previewSolar) previewStale = false;
   if (!previewSolar && !preview::scene(name.c_str(), p, previewStale)) {
-    previewUntil = 0;
-    dirty = true;
+    endPreview();
     web.send(200, "text/plain",
              String("Vorschau beendet. Zustaende: ?s=") + preview::NAMES + "|pvlive [&dark=0|1] [&deco=0|1] [&ask=1]\n");
     return;
@@ -1502,7 +1508,7 @@ static void handleSettings() {
                        "Laden beginnt.");
   if (s.decoOffYear)
     decoHint += String(" ") + tr("Am Display für diese Weihnachtszeit ausgeschaltet – im nächsten Advent ist sie wieder da.");
-  h += toggle("deco", s.seasonDeco, tr("Saisonale Deko"), decoHint.c_str());
+  h += toggle("deco", season::enabledInSettings(s.seasonDeco, s.decoOffYear), tr("Saisonale Deko"), decoHint.c_str());
   char lat[12], lon[12];
   snprintf(lat, sizeof(lat), "%.4f", s.latitude);
   snprintf(lon, sizeof(lon), "%.4f", s.longitude);
