@@ -574,6 +574,12 @@ lv_obj_t* makeLayer(lv_obj_t* screen, int h, lv_event_cb_t draw) {
   return o;
 }
 
+// LVGL 9.2 schickt DRAW_POST nur, wenn der neu zu zeichnende Bereich das Objekt selbst berührt; den Zusatzrand
+// (ext_draw_size) zählt es dabei nur mit OVERFLOW_VISIBLE mit. Ohne das radierte jede Flocke, jeder Funke knapp
+// über der Kante Kappe bzw. Mütze dort weg, bis ein größerer Bereich sie wieder ganz zeichnete
+// (tools/sim/test_deco.cpp). Die Kinder dieser Objekte liegen innen, ihnen ändert das Flag nichts.
+void drawsOutside(lv_obj_t* obj) { lv_obj_add_flag(obj, LV_OBJ_FLAG_OVERFLOW_VISIBLE); }
+
 }  // namespace
 
 void deco::createBack(lv_obj_t* screen) {
@@ -598,6 +604,7 @@ void deco::cover(lv_obj_t* obj, Cap cap) {
   CapSlot& c = caps[capCount];
   c.obj = obj;
   c.kind = cap;
+  drawsOutside(obj);
   lv_obj_add_event_cb(obj, onCapExtent, LV_EVENT_REFR_EXT_DRAW_SIZE, nullptr);
   lv_obj_add_event_cb(obj, onCapDraw, LV_EVENT_DRAW_POST, (void*)(intptr_t)capCount);
   capCount++;
@@ -605,6 +612,7 @@ void deco::cover(lv_obj_t* obj, Cap cap) {
 
 void deco::hat(lv_obj_t* icon) {
   hatIcon = icon;
+  drawsOutside(icon);
   lv_obj_add_event_cb(icon, onHatExtent, LV_EVENT_REFR_EXT_DRAW_SIZE, nullptr);
   lv_obj_add_event_cb(icon, onHatDraw, LV_EVENT_DRAW_POST, nullptr);
 }
