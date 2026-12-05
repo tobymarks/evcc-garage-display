@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>evcc garage display: English quick start</title>
+    <meta name="description" content="Set up an open-source touchscreen for your evcc charge point using a Guition ESP32-4848S040C." />
+    <meta property="og:title" content="evcc garage display: English quick start" />
+    <meta property="og:description" content="See how your car is charging and change the mode next to the wallbox. An open-source DIY project for evcc." />
+    <meta property="og:image" content="https://tobymarks.github.io/evcc-garage-display/img/garage-wall.jpg" />
+    <link rel="alternate" hreflang="de" href="./" />
+    <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <nav class="nav wrap" aria-label="Main navigation">
+        <a class="brand" href="./">evcc garage display</a>
+        <div class="nav-links">
+          <a class="keep" href="./" lang="de" hreflang="de">Deutsch</a>
+        </div>
+      </nav>
+      <div class="hero-grid wrap">
+        <div class="hero-copy">
+          <p class="eyebrow">Open-source DIY project for evcc</p>
+          <h1>A touchscreen<br /><span>by the wallbox.</span></h1>
+          <p class="lead">Check charging power and how much is coming from solar. Change the charging mode without taking out your phone.</p>
+          <p>This is firmware for a DIY display, not a finished product or an official evcc or Home Assistant integration.</p>
+          <div class="cta"><a class="btn primary" href="#quick-start">Quick start</a></div>
+        </div>
+        <figure class="device-stage">
+          <div class="device">
+            <img src="img/charging-dark.png" width="480" height="480" alt="Example charging screen: 7.4 kW, 72% solar" />
+          </div>
+          <figcaption>Example screen. The display also supports English.</figcaption>
+        </figure>
+      </div>
+    </header>
+    <main>
+      <section class="wrap install" id="quick-start">
+        <div class="section-head">
+          <h2>Before you start</h2>
+          <p class="sub">You need the Guition ESP32-4848S040C (4-inch, 480 × 480), a USB data cable, Wi-Fi where the display will go, and evcc 0.316 or later with a configured charge point. Have the address and port of your evcc instance handy.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3>Plug the display into your computer</h3>
+            <p>Use a USB data cable. If the port does not show up, try another cable, preferably USB-A to USB-C. A charging-only cable will not work.</p>
+          </li>
+          <li>
+            <h3>Install the firmware</h3>
+            <p>Open the <a href="./#installieren">browser installer</a> in a desktop browser with Web Serial support, such as Chrome or Edge. Click <span lang="de">„Installieren“</span> and select the display’s serial port. Only select “Erase device” if you want to start fresh: it wipes the flash, including saved settings.</p>
+          </li>
+          <li>
+            <h3>Connect to Wi-Fi and select your charge point</h3>
+            <p>On your phone, join <b>evcc-Garage</b>. Open <b>192.168.4.1</b> if the setup portal does not open automatically. Choose your home Wi-Fi, enter the evcc address and port, and select your charge point. The display starts in English after a fresh install.</p>
+          </li>
+        </ol>
+        <p class="help-link">Need a hand? See the <a href="hilfe.html" hreflang="de">German help page</a> or ask in <a href="https://github.com/tobymarks/evcc-garage-display/discussions">GitHub Discussions</a>.</p>
+      </section>
+    </main>
+    <footer class="footer"><div class="wrap"><p><a href="https://github.com/tobymarks/evcc-garage-display">Source code</a> · MIT license</p></div></footer>
+  </body>
+</html>
