@@ -43,7 +43,6 @@ static WiFiManagerParameter* pLon;
 static WiFiManagerParameter* pRotate;
 static WiFiManagerParameter* pTheme;
 static WiFiManagerParameter* pTimeout;
-static WiFiManagerParameter* pAutoUpdate;
 static WiFiManagerParameter* pLanguage;
 static WiFiManagerParameter* pName;
 static WebServer web(8080);  // Port 80 gehört dem Einstellungsportal
@@ -162,7 +161,7 @@ static bool applySettings(std::function<String(const char*)> value) {
     season::setEnabledInSettings(on, s.seasonDeco, s.decoOffYear);
   }
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
-  s.autoUpdate = value("autoupd").toInt() != 0;
+  if (updater::usesProjectFeed) s.autoUpdate = value("autoupd").toInt() != 0;
   // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
   const String boost = value("boost");
   if (!boost.isEmpty()) s.boostButton = boost.toInt() != 0;
@@ -235,9 +234,38 @@ static void saveParams() {
   });
 }
 
+#ifdef GARAGE_WAVESHARE_P4_86
+// Keep a host-side copy because the remote Wi-Fi driver's saved station
+// configuration is not reliably restored after a reset of the C6.
+static void saveHostedWifi() {
+  const String ssid = wm.getWiFiSSID(false);
+  if (ssid.isEmpty() || WiFi.status() != WL_CONNECTED) return;
+  Preferences wifi;
+  if (!wifi.begin("garage_wifi", false)) return;
+  wifi.putString("ssid", ssid);
+  wifi.putString("psk", wm.getWiFiPass(false));
+}
+
+static bool connectHostedWifi() {
+  Preferences wifi;
+  if (wifi.begin("garage_wifi", true)) {
+    const String ssid = wifi.getString("ssid");
+    const String psk = wifi.getString("psk");
+    wifi.end();
+    if (!ssid.isEmpty()) {
+      WiFi.begin(ssid.c_str(), psk.c_str());
+      if (WiFi.waitForConnectResult(20000) == WL_CONNECTED) return true;
+      wm.startConfigPortal(PORTAL_AP_NAME);
+      return false;
+    }
+  }
+  return wm.autoConnect(PORTAL_AP_NAME);
+}
+#endif
+
 static void setupPortal() {
   const Settings& s = settings::get();
-  static char port[6], lp[24], lat[12], lon[12], theme[2], rot[2], timeout[4], autoUpdate[2];
+  static char port[6], lp[24], lat[12], lon[12], theme[2], rot[2], timeout[4];
   snprintf(port, sizeof(port), "%u", s.evccPort);
   strlcpy(lp, settings::loadpointsText(s).c_str(), sizeof(lp));
   snprintf(lat, sizeof(lat), "%.4f", s.latitude);
@@ -245,7 +273,6 @@ static void setupPortal() {
   snprintf(theme, sizeof(theme), "%u", s.theme);
   snprintf(rot, sizeof(rot), "%u", s.rotation);
   snprintf(timeout, sizeof(timeout), "%u", s.screenTimeoutMin);
-  snprintf(autoUpdate, sizeof(autoUpdate), "%u", s.autoUpdate);
 
   // Die Sprache steht oben und in beiden Sprachen da: Ein neues Display startet auf Englisch
   pLanguage = new WiFiManagerParameter("lang", "Sprache / Language: de = Deutsch, en = English", lang::code(), 2);
@@ -258,22 +285,33 @@ static void setupPortal() {
   pRotate = new WiFiManagerParameter("rot", tr("Drehung: 0–3 (je 90° im Uhrzeigersinn)"), rot, 1);
   pTheme = new WiFiManagerParameter("theme", tr("Design: 0 = automatisch (Sonnenstand), 1 = immer hell, 2 = immer dunkel"), theme, 1);
   pTimeout = new WiFiManagerParameter("timeout", tr("Bildschirm aus nach Minuten ohne Ladung und Bedienung (0 = immer an)"), timeout, 3);
-  pAutoUpdate = new WiFiManagerParameter("autoupd", tr("Automatische Updates: 1 = an, 0 = aus"), autoUpdate, 1);
   pName = new WiFiManagerParameter(
       "name", tr("Name im Heimnetz (a–z, 0–9, -). Bei mehreren Displays je einen eigenen, z. B. evcc-kueche"),
       s.hostname.c_str(), MAX_HOSTNAME_LEN);
   static WiFiManagerParameter version("<p>Firmware " FW_VERSION "</p>");
-  for (auto* p : {pLanguage, pHost, pPort, pLoadpoint, pLat, pLon, pRotate, pTheme, pTimeout, pAutoUpdate, pName, &version})
+  for (auto* p : {pLanguage, pHost, pPort, pLoadpoint, pLat, pLon, pRotate, pTheme, pTimeout})
     wm.addParameter(p);
+  if (updater::usesProjectFeed) {
+    char autoUpdate[2];
+    snprintf(autoUpdate, sizeof(autoUpdate), "%u", s.autoUpdate);
+    wm.addParameter(new WiFiManagerParameter("autoupd", tr("Automatische Updates: 1 = an, 0 = aus"), autoUpdate, 1));
+  }
+  wm.addParameter(pName);
+  wm.addParameter(&version);
 
   wm.setTitle("evcc-Garage");
+#ifndef GARAGE_WAVESHARE_P4_86
   wm.setHostname(s.hostname);
+#endif
   static std::vector<const char*> menu = {"wifi", "param", "info", "restart"};
   wm.setMenu(menu);
   wm.setConfigPortalBlocking(false);
   wm.setConfigPortalTimeout(PORTAL_TIMEOUT_S);
   wm.setConnectTimeout(20);
   wm.setSaveParamsCallback(saveParams);
+#ifdef GARAGE_WAVESHARE_P4_86
+  wm.setSaveConfigCallback(saveHostedWifi);
+#endif
 }
 
 static void showPortalMessage() {
@@ -1009,6 +1047,11 @@ static String diagDevice() {
   }
   esp_core_dump_summary_t dump;
   if (esp_core_dump_image_check() == ESP_OK && esp_core_dump_get_summary(&dump) == ESP_OK) {
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+    snprintf(buf, sizeof(buf), "Letzter Absturz: Task %s, PC 0x%08lx, mcause 0x%08lx, mtval 0x%08lx\n",
+             dump.exc_task, dump.exc_pc, dump.ex_info.mcause, dump.ex_info.mtval);
+    s += buf;
+#else
     snprintf(buf, sizeof(buf), "Letzter Absturz: Task %s, PC 0x%08lx, Ursache %lu, Adresse 0x%08lx\nBacktrace:",
              dump.exc_task, dump.exc_pc, dump.ex_info.exc_cause, dump.ex_info.exc_vaddr);
     s += buf;
@@ -1017,6 +1060,7 @@ static String diagDevice() {
       s += buf;
     }
     s += dump.exc_bt_info.corrupted ? " (unvollständig)\n" : "\n";
+#endif
   } else {
     s += "Kein Absturz gespeichert\n";
   }
@@ -1325,6 +1369,7 @@ static void handleSettings() {
                     {"timeout", TR_KEY("Bildschirm ausschalten")},
                     {"autoupd", TR_KEY("Automatische Updates")}};
     for (const auto& r : REQUIRED) {
+      if (!updater::usesProjectFeed && strcmp(r.key, "autoupd") == 0) continue;
       if (web.arg(r.key).isEmpty()) {
         web.send(400, "text/html; charset=utf-8",
                  page(SETTINGS_HEAD) + "<p class=\"note\">" +
@@ -1536,8 +1581,10 @@ static void handleSettings() {
        "<input id=\"name\" name=\"name\" required maxlength=\"" + String(MAX_HOSTNAME_LEN) +
        "\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" "
        "value=\"" + htmlEscape(s.hostname) + "\">";
-  h += toggle("autoupd", s.autoUpdate, tr("Automatische Updates"),
-              tr("Installiert neue Versionen, sobald das Display zehn Minuten nicht gebraucht wird und kein Auto lädt."));
+  if (updater::usesProjectFeed) {
+    h += toggle("autoupd", s.autoUpdate, tr("Automatische Updates"),
+                tr("Installiert neue Versionen, sobald das Display zehn Minuten nicht gebraucht wird und kein Auto lädt."));
+  }
   h += field("pw", tr("Passwort"),
              (fmt(tr("Schützt diese Seite und Firmware-Uploads im Heimnetz, Benutzername „%s“. "), WEB_USER) +
               (s.password.isEmpty() ? tr("Aktuell ist keines gesetzt.")
@@ -1554,14 +1601,22 @@ static void handleSettings() {
   h += String("<div class=\"bar\"><small id=\"dirty\" hidden>") + tr("Ungespeicherte Änderungen") +
        " · <a href=\"#\" id=\"undo\">" + tr("Verwerfen") + "</a></small><button>" + tr("Speichern") + "</button></div></form>";
 
-  h += "<h2>Firmware</h2><p class=\"hint\">" +
-       fmt(tr("Installiert ist Version %s. Beim Aktualisieren startet das Display neu, eine laufende Ladung läuft weiter."),
-           "<span id=\"fwv\">" FW_VERSION "</span>") +
-       "</p><button type=\"button\" class=\"plain\" id=\"upd\">" + tr("Jetzt aktualisieren") +
-       "</button><p class=\"hint\" id=\"updmsg\" hidden></p><p class=\"hint\">" +
-       fmt(tr("Bleibt das Display auf einer alten Version stehen, hilft die %sAnleitung für Updates von Hand%s."),
-           "<a href=\"" PROJECT_URL "hilfe.html#update-von-hand\" target=\"_blank\" rel=\"noopener\">", "</a>") +
-       "</p>";
+  h += "<h2>Firmware</h2>";
+  if (updater::usesProjectFeed) {
+    h += String("<p class=\"hint\">") +
+         fmt(tr("Installiert ist Version %s. Beim Aktualisieren startet das Display neu, eine laufende Ladung läuft weiter."),
+             "<span id=\"fwv\">" FW_VERSION "</span>") +
+         "</p><button type=\"button\" class=\"plain\" id=\"upd\">" + tr("Jetzt aktualisieren") +
+         "</button><p class=\"hint\" id=\"updmsg\" hidden></p><p class=\"hint\">" +
+         fmt(tr("Bleibt das Display auf einer alten Version stehen, hilft die %sAnleitung für Updates von Hand%s."),
+             "<a href=\"" PROJECT_URL "hilfe.html#update-von-hand\" target=\"_blank\" rel=\"noopener\">", "</a>") +
+         "</p>";
+  } else {
+    h += String("<p class=\"hint\">") +
+         fmt(tr("Installiert ist Version %s. Für Updates den Waveshare-Build per USB mit PlatformIO installieren. %sAnleitung%s."),
+             FW_VERSION, "<a href=\"" REPO_URL "#experimental-waveshare-build\" target=\"_blank\" rel=\"noopener\">", "</a>") +
+         "</p>";
+  }
   h += String("<h2>") + tr("Diagnose") + "</h2><p class=\"hint\">" +
        fmt(tr("Für die Fehlersuche. Die Datei enthält keine Passwörter, WLAN-Namen, Netzwerkadressen, Standorte oder "
               "Namen von Ladepunkten und Fahrzeugen und kann so an ein %sIssue auf GitHub%s angehängt werden."),
@@ -1569,7 +1624,7 @@ static void handleSettings() {
        "</p><a class=\"plain\" href=\"/diag?download=1\" download>" + tr("Diagnose herunterladen") +
        "</a><a class=\"plain\" href=\"/diag\" target=\"_blank\">" + tr("Ansehen") + "</a>";
   h += page(SETTINGS_SCRIPT);
-  h += page(UPDATE_SCRIPT);
+  if (updater::usesProjectFeed) h += page(UPDATE_SCRIPT);
   h += String("<footer><a href=\"" PROJECT_URL "\" target=\"_blank\" rel=\"noopener\">") + tr("Projektseite und Anleitung") +
        "</a> · <a href=\"" PROJECT_URL "hilfe.html\" target=\"_blank\" rel=\"noopener\">" + tr("Hilfe") +
        "</a> · <a href=\"" REPO_URL "\" target=\"_blank\" rel=\"noopener\">GitHub</a></footer></body></html>";
@@ -1900,8 +1955,10 @@ static void startWebServer() {
   guarded("/preview", handlePreview);
   // Update-Status; ?check=1 prüft sofort, ?install=1 installiert eine gefundene neue Version sofort
   guarded("/update", []() {
-    if (web.hasArg("check")) updater::checkNow();
-    if (web.hasArg("install")) updater::installNow();
+    if (updater::usesProjectFeed) {
+      if (web.hasArg("check")) updater::checkNow();
+      if (web.hasArg("install")) updater::installNow();
+    }
     web.send(200, "text/plain; charset=utf-8", updater::status());
   });
   // Laufzeit, Neustartgrund, Speicher und der zuletzt gespeicherte Absturz (Coredump im Flash)
@@ -2009,11 +2066,21 @@ void setup() {
   lv_refr_now(nullptr);
   display::setBrightness(settings::backlight());  // erst einschalten, wenn ein Bild im Speicher steht
 
+#ifdef GARAGE_WAVESHARE_P4_86
+  // WiFiManager restarts a running station when it owns the hostname.
+  // Configure it before starting the hosted C6 instead.
+  WiFi.setHostname(settings::get().hostname.c_str());
+#endif
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // kein Modem-Sleep am Netzteil: verhindert verpasste Schlüsselwechsel im WLAN
   WiFi.setAutoReconnect(true);
   setupPortal();
-  if (wm.autoConnect(PORTAL_AP_NAME)) {
+#ifdef GARAGE_WAVESHARE_P4_86
+  const bool connected = connectHostedWifi();
+#else
+  const bool connected = wm.autoConnect(PORTAL_AP_NAME);
+#endif
+  if (connected) {
     ui::showMain();
   } else {
     portalActive = true;

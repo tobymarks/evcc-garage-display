@@ -357,6 +357,8 @@ static const lang::Pair PAIRS[] = {
     {"Kachel Mitte", "Middle tile"},
     {"Kachel rechts", "Right tile"},
     {"Leere Kachel", "Empty tile"},
+    {"Installiert ist Version %s. Für Updates den Waveshare-Build per USB mit PlatformIO installieren. %sAnleitung%s.",
+     "Installed version: %s. To update, install the Waveshare build over USB with PlatformIO. %sInstructions%s."},
     {"Anlage 1", "System 1"},
     {"Anlage 2", "System 2"},
     {"Vorschau mit den Werten von jetzt, Diagramm als Beispiel", "Preview with current values; the chart is an example"},
