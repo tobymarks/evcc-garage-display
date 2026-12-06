@@ -375,6 +375,9 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
 
 ## Anpassen
 
+Andere Hardware selbst portieren? Der [Community-Porting-Guide (Englisch)](docs/community-porting.md)
+beschreibt die Stellen im Quellcode, an denen du anfangen kannst. Der Browser-Installer bleibt beim Guition ESP32-4848S040C.
+
 Weitere Sprachen: Im Quelltext stehen die deutschen Texte in `tr("…")`; eine Sprache ist eine Tabelle wie
 [src/lang_en.cpp](src/lang_en.cpp), eingetragen in [src/lang.h](src/lang.h) und `src/lang.cpp`.
 `python3 tools/check_lang.py` prüft, ob sie vollständig ist (läuft auch vor jedem Build), und
