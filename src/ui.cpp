@@ -4,6 +4,7 @@
 #include <stdarg.h>
 
 #include "config.h"
+#include "deco.h"
 #include "fw_version.h"
 #include "icons.h"
 #include "lang.h"
@@ -162,6 +163,35 @@ static const ChargeMode SEG_MODES[3] = {ChargeMode::Smart, ChargeMode::Slow, Cha
 // "Smart" heißt wie in evcc; "Langsam" ist Smart mit "Immer laden".
 static const char* SEG_TEXT[3] = {TR_KEY("Smart"), TR_KEY("Langsam"), TR_KEY("Schnell")};
 static const char* SEG_SUB[3] = {TR_KEY("nur Sonne"), TR_KEY("lädt immer"), TR_KEY("volle Leistung")};
+
+// Saisonale Deko (deco.h): Antippen der Ladeleistung zeigt sie ein paar Sekunden lang in Rentierstärken (wie PS)
+static constexpr uint32_t RS_MS = 5000;
+static constexpr float RS_W = 735.5f;
+static bool rsActive = false;
+static uint32_t rsStart;
+static lv_timer_t* rsTimer;
+static constexpr int STAR_EXT = 14;  // so weit ragt der Stern samt Schein über den Tagesverlauf hinaus
+
+// Weihnachtsgruß (ui::askDeco): Karte von der großen Zahl bis zur Unterkante der Modusleiste – was darunter steht,
+// verschwindet ganz, statt angeschnitten hervorzuschauen; die Statuszeile direkt unter der Zahl blendet sie dafür aus.
+// Darüber bleibt die Anzeige samt Deko leicht abgedunkelt sichtbar: Man sieht, worüber man entscheidet.
+// Antippen daneben schließt ohne Antwort. Knapp gehalten (gut 200 px), damit sie auch unter eine tief stehende Zahl passt.
+static constexpr int ASK_PAD = 20;
+static constexpr int ASK_BTN_H = 60;
+static constexpr int ASK_GAP = 12;
+// Abstand zur Unterkante der großen Zahl (das Komma reicht bis dorthin); die Schneehaube ragt 5 px hinauf
+static constexpr int ASK_CLEAR = 12;
+static constexpr lv_opa_t ASK_SCRIM = LV_OPA_30;
+static constexpr uint32_t ASK_TIMEOUT_MS = 60000;
+static lv_obj_t* ask;  // ganzer Bildschirm: fängt Berührungen ab
+static lv_obj_t* askCard;
+static lv_obj_t* lblAskTitle;
+static lv_obj_t* lblAskText;
+static lv_obj_t* btnAsk[2];  // 0 = Ausschalten, 1 = Behalten
+static lv_obj_t* lblAsk[2];
+static lv_timer_t* askTimer;
+static int askNatural;  // Höhe der Karte nach ihrem Inhalt
+static ui::DecoCallback decoCb;
 
 // Hinweisbildschirm
 // Auswahl des Ladelimits: liegt über dem Hauptbildschirm
@@ -363,7 +393,17 @@ static void closePicker() {
   if (pickPage == Picker::Closed) return;
   pickPage = Picker::Closed;
   lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN);
+  deco::setCovered(false);
   lv_timer_pause(pickTimer);
+}
+
+static bool askOpen() { return ask && !lv_obj_has_flag(ask, LV_OBJ_FLAG_HIDDEN); }
+
+static void closeAsk() {
+  if (!askOpen()) return;
+  lv_obj_add_flag(ask, LV_OBJ_FLAG_HIDDEN);
+  lv_obj_set_style_opa(lblStatus, LV_OPA_COVER, 0);
+  lv_timer_pause(askTimer);
 }
 
 static bool co2Shown(const UiView& v) {
@@ -386,6 +426,7 @@ static void openPicker(Picker page) {
   if (page == Picker::Limit && !canOpenLimit(lastView)) return;
   pickFromCharging = pickPage == Picker::Charging && page != Picker::Charging;
   pickPage = page;
+  closeAsk();
   modePress.active = false;
   pickerEnergy = !lastView.state.socBased;
   if (page == Picker::Co2) {
@@ -395,6 +436,7 @@ static void openPicker(Picker page) {
   }
   renderPicker();
   lv_obj_remove_flag(picker, LV_OBJ_FLAG_HIDDEN);
+  deco::setCovered(true);
   lv_timer_reset(pickTimer);
   lv_timer_resume(pickTimer);
 }
@@ -481,6 +523,14 @@ static void onChartDraw(lv_event_t* e) {
     drawRect(layer, c.x1 + bar.x, base - bar.height, chartModel.width, bar.height, 6, bar.solid ? t.solar : t.border);
     if (bar.filled) drawRect(layer, c.x1 + bar.x, base - bar.filled, chartModel.width, bar.filled, 6, t.solar);
   }
+  // Saisonale Deko: Stern auf dem höchsten Balken (bei gleich hohen auf dem ersten)
+  if (deco::enabled() && chartModel.count > 0) {
+    int peak = 0;
+    for (int i = 1; i < chartModel.count; i++)
+      if (chartModel.bar[i].height > chartModel.bar[peak].height) peak = i;
+    const ChartBar& bar = chartModel.bar[peak];
+    deco::drawStar(layer, c.x1 + bar.x + chartModel.width / 2, base - bar.height - 4);
+  }
   for (int i = 0; i < chartModel.axisCount; i++)
     drawText(layer, chartModel.axisText[i], &font_16, t.muted, c.x1 + chartModel.axisX[i] - 20, base + 5, 40,
              LV_TEXT_ALIGN_CENTER);
@@ -504,19 +554,65 @@ static void onPlantsDraw(lv_event_t* e) {
 }
 
 static void centerVehicleRow(lv_event_t*) {
-  if (lastView.solar || lv_obj_has_flag(rowVehicle, LV_OBJ_FLAG_HIDDEN)) return;
-  // Im freien Raum zwischen Titel und Leistungszahl zentrieren. Die Zeile bleibt
-  // mit ihrer gesamten Tastenhöhe unter der berührbaren Kopfzeile.
+  if (lv_obj_has_flag(rowVehicle, LV_OBJ_FLAG_HIDDEN)) return;
+  // Die reine Solar-Beschriftung darf den freien Rand der Kopfzeile nutzen;
+  // Fahrzeug- und Ladelimit-Tasten bleiben vollständig unter der Kopfzeile.
+  const bool solar = lastView.solar;
   const int titleBottom = lv_obj_get_y2(lblTitle) - HEADER_H;
+  const int minY = solar ? titleBottom + 1 : 0;
   auto* below = lv_obj_has_flag(contPower, LV_OBJ_FLAG_HIDDEN) ? contIdle : contPower;
-  const int targetY = LV_MAX(0, (titleBottom + lv_obj_get_y(below) - lv_obj_get_height(rowVehicle)) / 2);
+  const int targetY = LV_MAX(minY, (titleBottom + lv_obj_get_y(below) - lv_obj_get_height(rowVehicle)) / 2);
   const int delta = targetY - lv_obj_get_y(rowVehicle);
   if (delta) lv_obj_set_style_translate_y(rowVehicle, lv_obj_get_style_translate_y(rowVehicle, 0) + delta, 0);
+}
+
+// Ladeleistung in Rentierstärken: nur mit Deko, beim Laden und kurz nach dem Antippen
+static bool rsShown(const UiView& v) {
+  const EvccState& s = v.state;
+  return rsActive && lv_tick_elaps(rsStart) < RS_MS && deco::enabled() && !v.solar && s.valid && !v.stale &&
+         s.connected && s.charging && !s.heating;
+}
+
+static void onPowerClicked(lv_event_t*) {
+  if (!hasLastView) return;
+  rsActive = true;
+  rsStart = lv_tick_get();
+  if (!rsShown(lastView)) {
+    rsActive = false;
+    return;
+  }
+  lv_timer_reset(rsTimer);
+  lv_timer_resume(rsTimer);
+  ui::render(lastView);
+}
+
+static void onRsEnd(lv_timer_t* timer) {
+  lv_timer_pause(timer);
+  rsActive = false;
+  if (hasLastView) ui::render(lastView);
+}
+
+// Bahn des Rentierschlittens: mittig zwischen Fahrzeugzeile und Oberkante der Ziffern
+static int sleighLane() {
+  lv_obj_update_layout(scrMain);
+  lv_area_t a;
+  int top = HEADER_H;
+  if (!lv_obj_has_flag(rowVehicle, LV_OBJ_FLAG_HIDDEN)) {
+    lv_obj_get_coords(rowVehicle, &a);
+    top = a.y2 + 1;
+  }
+  lv_obj_get_content_coords(lblPower, &a);
+  int digits = a.y1;
+  lv_font_glyph_dsc_t g;
+  if (lv_font_get_glyph_dsc(&font_big, &g, '0', 0)) digits += font_big.line_height - font_big.base_line - g.box_h - g.ofs_y;
+  return (top + digits) / 2;
 }
 
 static void buildMain() {
   scrMain = lv_obj_create(nullptr);
   lv_obj_remove_flag(scrMain, LV_OBJ_FLAG_SCROLLABLE);
+  // Saisonale Deko: Schnee und Schlitten liegen hinter allem
+  deco::createBack(scrMain);
 
   // Kopfzeile (Titel lange drücken → Einstellungen)
   header = makeBox(scrMain);
@@ -587,6 +683,9 @@ static void buildMain() {
   lv_obj_set_flex_flow(contPower, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(contPower, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
   lv_obj_set_style_pad_column(contPower, 12, 0);
+  // Die Mütze der Deko ragt über das Symbol hinaus; Antippen zeigt mit Deko Rentierstärken
+  lv_obj_add_flag(contPower, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  lv_obj_add_event_cb(contPower, onPowerClicked, LV_EVENT_CLICKED, nullptr);
   lblPower = makeLabel(contPower, &font_big);
   lblUnit = makeLabel(contPower, &font_32);
   lv_label_set_text(lblUnit, "kW");
@@ -716,6 +815,20 @@ static void buildMain() {
     lv_obj_set_style_bg_opa(dot[i], LV_OPA_COVER, 0);
   }
   lv_obj_add_event_cb(mid, centerVehicleRow, LV_EVENT_LAYOUT_CHANGED, nullptr);
+
+  // Lichterkette über den Inhalten; die Auswahl des Ladelimits (buildPicker) liegt darüber
+  deco::createFront(scrMain);
+  for (lv_obj_t* o : {lblTitle, lblClock, lblIcons, btnBattery, lblVehicle, lblPower, lblUnit, lblBolt, lblIdleIcon,
+                      lblIdleText, lblStatus, chartBlock, plantsBlock, dots})
+    deco::avoid(o);
+  deco::cover(barBg);
+  deco::cover(btnLimit);
+  for (lv_obj_t* o : tile) deco::cover(o, deco::Cap::Tile);
+  deco::cover(segBg, deco::Cap::Pill);
+  deco::hat(lblBolt);
+  deco::extend(chartBlock, STAR_EXT);
+  rsTimer = lv_timer_create(onRsEnd, RS_MS, nullptr);
+  lv_timer_pause(rsTimer);
 }
 
 static void buildPicker() {
@@ -758,6 +871,93 @@ static void buildPicker() {
 
   pickTimer = lv_timer_create([](lv_timer_t*) { closePicker(); }, PICK_TIMEOUT_MS, nullptr);
   lv_timer_pause(pickTimer);
+}
+
+// Lage der Karte nach dem Layout des Mittelteils; nur Änderungen setzen, sonst stieße jede Runde die nächste an
+static void placeAsk() {
+  if (!askNatural) return;
+  static int lastY = -1, lastH = -1;
+  lv_area_t seg, hero;
+  lv_obj_get_coords(segBg, &seg);
+  lv_obj_get_coords(lv_obj_has_flag(contPower, LV_OBJ_FLAG_HIDDEN) ? contIdle : contPower, &hero);
+  const int bottom = seg.y2 + 1;
+  const int h = LV_MAX(askNatural, bottom - (hero.y2 + 1 + ASK_CLEAR));
+  if (h == lastH && bottom - h == lastY) return;
+  lastH = h;
+  lastY = bottom - h;
+  lv_obj_set_height(askCard, h);
+  lv_obj_set_y(askCard, lastY);
+}
+
+static void onAskAnswer(lv_event_t* e) {
+  const bool keep = (intptr_t)lv_event_get_user_data(e) == 1;
+  closeAsk();
+  if (decoCb) decoCb(keep);
+  if (!keep)
+    ui::setDeco(false);  // sofort wieder die gewohnte Anzeige
+  else if (deco::enabled() && !lv_obj_has_flag(contPower, LV_OBJ_FLAG_HIDDEN))
+    deco::fly(sleighLane());  // zum Dank einmal quer durchs Bild
+}
+
+static void buildAsk() {
+  ask = makeBox(scrMain);
+  lv_obj_set_size(ask, 480, 480);
+  lv_obj_set_style_bg_color(ask, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(ask, ASK_SCRIM, 0);
+  lv_obj_add_flag(ask, LV_OBJ_FLAG_CLICKABLE);         // fängt Berührungen ab, die Tasten darunter bleiben still
+  lv_obj_remove_flag(ask, LV_OBJ_FLAG_GESTURE_BUBBLE);  // kein Wischen zum nächsten Ladepunkt
+  lv_obj_add_event_cb(
+      ask, [](lv_event_t* e) { if (lv_event_get_target(e) == ask) closeAsk(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_add_flag(ask, LV_OBJ_FLAG_HIDDEN);
+
+  askCard = makeBox(ask);  // anklickbar: Antippen der Karte selbst schließt nicht
+  lv_obj_set_size(askCard, CONTENT_W, LV_SIZE_CONTENT);
+  lv_obj_set_x(askCard, MARGIN);
+  lv_obj_set_style_radius(askCard, 24, 0);
+  lv_obj_set_style_bg_opa(askCard, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(askCard, 1, 0);
+  lv_obj_set_style_pad_hor(askCard, ASK_PAD, 0);
+  lv_obj_set_style_pad_ver(askCard, 18, 0);
+  lv_obj_set_style_pad_row(askCard, 4, 0);
+  lv_obj_set_flex_flow(askCard, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(askCard, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+  lblAskTitle = makeLabel(askCard, &font_32);
+  lv_label_set_text(lblAskTitle, tr("Frohe Weihnachten!"));
+  lblAskText = makeLabel(askCard, &font_22);
+  lv_obj_set_width(lblAskText, lv_pct(100));
+  lv_label_set_long_mode(lblAskText, LV_LABEL_LONG_WRAP);
+  lv_obj_set_style_text_align(lblAskText, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_line_space(lblAskText, 2, 0);
+  lv_label_set_text(lblAskText, tr("Weihnachtsdeko bis zum\n27. Dezember behalten?"));
+
+  lv_obj_t* row = makeBox(askCard);
+  lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(row, lv_pct(100), ASK_BTN_H);
+  lv_obj_set_style_margin_top(row, 12, 0);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(row, ASK_GAP, 0);
+  static const char* const TEXT[2] = {TR_KEY("Ausschalten"), TR_KEY("Behalten")};
+  for (int i = 0; i < 2; i++) {
+    btnAsk[i] = makeBox(row);
+    lv_obj_set_height(btnAsk[i], ASK_BTN_H);
+    lv_obj_set_flex_grow(btnAsk[i], 1);
+    lv_obj_set_style_radius(btnAsk[i], ASK_BTN_H / 2, 0);
+    lv_obj_add_event_cb(btnAsk[i], onAskAnswer, LV_EVENT_CLICKED, (void*)(intptr_t)i);
+    lblAsk[i] = makeLabel(btnAsk[i], &font_24);
+    lv_label_set_text(lblAsk[i], tr(TEXT[i]));
+    lv_obj_center(lblAsk[i]);
+  }
+  // „Ausschalten“ mit Rahmen wie „Abbrechen“ in der Auswahl, „Behalten“ gefüllt wie der gewählte Modus
+  lv_obj_set_style_border_width(btnAsk[0], 1, 0);
+  lv_obj_set_style_bg_opa(btnAsk[0], LV_OPA_COVER, LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(btnAsk[1], LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_opa(btnAsk[1], LV_OPA_80, LV_STATE_PRESSED);
+
+  deco::cover(askCard, deco::Cap::Tile);
+  lv_obj_add_event_cb(mid, [](lv_event_t*) { if (askOpen()) placeAsk(); }, LV_EVENT_LAYOUT_CHANGED, nullptr);
+  askTimer = lv_timer_create([](lv_timer_t*) { closeAsk(); }, ASK_TIMEOUT_MS, nullptr);
+  lv_timer_pause(askTimer);
 }
 
 static void onMessageClicked(lv_event_t*) {
@@ -818,6 +1018,15 @@ static void applyTheme() {
   lv_obj_set_style_border_color(btnPickCancel, t.border, 0);
   lv_obj_set_style_bg_color(btnPickCancel, t.pressed, LV_STATE_PRESSED);
   lv_obj_set_style_text_color(lblPickCancel, t.text, 0);
+  lv_obj_set_style_bg_color(askCard, t.box, 0);
+  lv_obj_set_style_border_color(askCard, t.border, 0);
+  lv_obj_set_style_text_color(lblAskTitle, t.text, 0);
+  lv_obj_set_style_text_color(lblAskText, t.muted, 0);
+  lv_obj_set_style_border_color(btnAsk[0], t.border, 0);
+  lv_obj_set_style_bg_color(btnAsk[0], t.pressed, LV_STATE_PRESSED);
+  lv_obj_set_style_text_color(lblAsk[0], t.text, 0);
+  lv_obj_set_style_bg_color(btnAsk[1], t.activeBg, 0);
+  lv_obj_set_style_text_color(lblAsk[1], t.activeFg, 0);
   for (int i = 0; i < 3; i++) {
     lv_obj_set_style_bg_color(tile[i], t.box, 0);
     lv_obj_set_style_text_color(tileLabel[i], t.muted, 0);
@@ -1376,6 +1585,8 @@ static void renderDots(const UiView& v) {
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
   // Die Solarseite hat keine Modustasten: ihre Mitte reicht bis dorthin, wo sie sonst enden
   setVisible(segBg, !v.solar);
+  if (v.solar) lv_obj_add_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  else lv_obj_remove_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY) - HEADER_H);
   for (int i = 0; i < MAX_PAGES; i++) {
     setVisible(dot[i], i < v.pageCount);
@@ -1473,7 +1684,6 @@ static void renderSolar(const UiView& v, bool live) {
 
   closePicker();
   const bool data = s.valid && s.pvPower >= 0;
-  lv_obj_set_style_translate_y(rowVehicle, 0, 0);
   lv_obj_remove_flag(btnVehicle, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_style_text_opa(lblVehicle, LV_OPA_COVER, 0);
   setVisible(btnLimit, false);
@@ -1693,12 +1903,17 @@ void ui::render(const UiView& v) {
   if (pageChanged || v.solar != lastView.solar) modePress.active = false;
   if (v.readOnly != lastView.readOnly) closePicker();
   if (!canStop(v)) modePress.stopArmed = false;
+  if (pageChanged || v.solar != lastView.solar) deco::land();  // die Bahn des Schlittens gilt nur für seine Seite
   lastView = v;
   hasLastView = true;
   const EvccState& s = v.state;
   const Theme& t = *theme;
   const bool live = s.valid && !v.stale;
   char buf[64];
+  deco::setCharging(!v.solar && live && s.connected && s.charging, s.chargePower / 1000.0f);
+  const bool rs = rsShown(v);
+  const char* unit = rs ? tr("RS") : "kW";
+  if (strcmp(lv_label_get_text(lblUnit), unit)) lv_label_set_text(lblUnit, unit);
 
   const bool shared = co2Shown(v);
   const bool limit = limitShown(v);
@@ -1780,7 +1995,7 @@ void ui::render(const UiView& v) {
   setVisible(contPower, showPower || house);
   setVisible(contIdle, !showPower && !house);
   if (showPower) {
-    formatDecimal(buf, sizeof(buf), s.chargePower / 1000.0f);
+    formatDecimal(buf, sizeof(buf), s.chargePower / (rs ? RS_W : 1000.0f));
     lv_label_set_text(lblPower, buf);
     lv_obj_set_style_text_color(lblPower, live && s.charging ? t.text : t.muted, 0);
     setBigIcon(ICON_BOLT);
@@ -1806,6 +2021,8 @@ void ui::render(const UiView& v) {
 
   lv_color_t statusColor;
   renderStatus(v, house, buf, sizeof(buf), statusColor);
+  if (rs && lv_color_eq(statusColor, t.muted))  // eine Warnung geht vor
+    snprintf(buf, sizeof(buf), tr("Lädt mit %d Rentierstärken"), (int)lroundf(s.chargePower / RS_W));
   lv_label_set_text(lblStatus, buf);
   lv_obj_set_style_text_color(lblStatus, statusColor, 0);
 
@@ -1835,9 +2052,44 @@ void ui::setNight(bool value) {
   if (value == night) return;
   night = value;
   theme = night ? &DARK : &LIGHT;
+  deco::setNight(night);
   applyTheme();
   if (hasLastView) render(lastView);
 }
+
+void ui::setDeco(bool on) {
+  if (!on) closeAsk();
+  if (on == deco::enabled()) return;
+  deco::setEnabled(on);
+  if (hasLastView) render(lastView);
+}
+
+void ui::setAwake(bool awake) { deco::setAwake(awake); }
+
+void ui::chargeStarted() {
+  const UiView& v = lastView;
+  if (!deco::enabled() || !hasLastView || v.solar || !v.state.valid || v.stale || !v.state.charging) return;
+  deco::fly(sleighLane());
+}
+
+bool ui::askDeco() {
+  if (!deco::enabled() || !hasLastView || lv_screen_active() != scrMain || pickPage != Picker::Closed) return false;
+  modePress.active = false;
+  lv_obj_update_layout(scrMain);
+  if (!askNatural) askNatural = lv_obj_get_height(askCard);  // Text und Schrift ändern sich bis zum Neustart nicht
+  placeAsk();
+  lv_obj_set_style_opa(lblStatus, LV_OPA_TRANSP, 0);  // stünde sonst angeschnitten über der Karte
+  lv_obj_remove_flag(ask, LV_OBJ_FLAG_HIDDEN);
+  lv_timer_reset(askTimer);
+  lv_timer_resume(askTimer);
+  return true;
+}
+
+void ui::closeDecoAsk() { closeAsk(); }
+
+bool ui::decoAskOpen() { return askOpen(); }
+
+void ui::onDecoAnswer(DecoCallback cb) { decoCb = cb; }
 
 void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost,
                Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2) {
@@ -1850,6 +2102,7 @@ void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback 
   swipeCb = onSwipe;
   buildMain();
   buildPicker();
+  buildAsk();
   buildMessage();
   applyTheme();
   render(UiView());
@@ -1858,6 +2111,7 @@ void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback 
 
 void ui::showMessage(const char* icon, const char* title, const char* text) {
   closePicker();
+  closeAsk();
   modePress.active = false;
   lv_label_set_text(lblMsgIcon, icon);
   lv_label_set_text(lblMsgTitle, title);

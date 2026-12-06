@@ -14,6 +14,7 @@
     <meta property="og:image" content="https://tobymarks.github.io/evcc-garage-display/img/garage-wall.jpg" />
     <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="alternate" hreflang="en" href="quickstart.html" />
     <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
   </head>
   <body>
@@ -28,6 +29,7 @@
           <a href="#ansichten">Ansichten</a>
           <a href="#installieren">Installieren</a>
           <a class="keep" href="hilfe.html">Hilfe</a>
+          <a class="keep" href="quickstart.html" lang="en" hreflang="en">English</a>
           <a class="gh" href="https://github.com/tobymarks/evcc-garage-display">GitHub</a>
         </div>
       </nav>
@@ -41,8 +43,9 @@
             der Sonne kommt – und schaltet mit einem Tipp zwischen <strong>Smart</strong>,
             <strong>Langsam</strong> und <strong>Schnell</strong> um. Ohne Handy, ohne App.
           </p>
+          <p>Open-Source-Selbstbau, kein Fertiggerät. Du brauchst ein laufendes evcc, WLAN am Einbauort und das Guition ESP32-4848S040C.</p>
           <div class="cta">
-            <a class="btn primary" href="#installieren">Im Browser installieren</a>
+            <a class="btn primary" href="#installieren">Zum Schnellstart</a>
             <a class="btn ghost" href="https://de.aliexpress.com/item/1005012911942193.html">Display bei AliExpress kaufen</a>
           </div>
           <ul class="facts">
@@ -156,8 +159,8 @@
       <section class="wrap install" id="installieren">
         <div class="section-head">
           <p class="eyebrow">Installieren</p>
-          <h2>In zwei Minuten auf dem Display.</h2>
-          <p class="sub">Direkt aus dem Browser – ohne Entwicklungsumgebung. Nutze am Computer Chrome, Edge oder Firefox ab Version 151.</p>
+          <h2>Schnellstart</h2>
+          <p class="sub">Du brauchst evcc ab 0.316 mit eingerichtetem Ladepunkt, die evcc-Adresse samt Port und ein USB-Datenkabel. Für die Installation am Computer brauchst du einen Browser mit Web Serial, etwa Chrome, Edge oder Firefox ab Version 151. <a href="quickstart.html" lang="en" hreflang="en">English quick start</a></p>
         </div>
 
         <div class="install-grid">
@@ -169,11 +172,12 @@
             </li>
             <li>
               <h3>Firmware installieren</h3>
-              <p>Auf „Installieren“ klicken und den seriellen Port wählen (meist „USB Serial“, unter Windows „USB-SERIAL CH340“). Bei „Erase device“ den Haken setzen – das löscht nur die Demo-Software, die ab Werk drauf ist.</p>
+              <p>Auf „Installieren“ klicken und den seriellen Port wählen (meist „USB Serial“, unter Windows „USB-SERIAL CH340“). „Erase device“ löscht den Flash einschließlich vorhandener Einstellungen. Nur auswählen, wenn du bewusst neu einrichten willst.</p>
             </li>
             <li>
               <h3>Mit dem WLAN verbinden</h3>
-              <p>Mit dem Handy ins WLAN <b>evcc-Garage</b> wechseln. Dort Heimnetz, evcc-Adresse und Ladepunkt eintragen – fertig.</p>
+              <p>Mit dem Handy ins WLAN <b>evcc-Garage</b> wechseln. Öffnet sich die Einrichtung nicht von selbst, ruf <b>192.168.4.1</b> auf. Dort Heimnetz, evcc-Adresse, Port und Ladepunkt eintragen.</p>
+              <p><b>Mehrere Ladepunkte?</b> Im Feld „Ladepunkt-Nr.“ die Nummern durch Kommas trennen, z. B. <code>1,2</code> (bis zu sechs). Auf dem Display nach links oder rechts wischen. Die Liste bestimmt die Reihenfolge.</p>
             </li>
           </ol>
 
@@ -186,6 +190,11 @@
             </esp-web-install-button>
             <p class="version" id="fw-version">Aktuelle Firmware aus <code>main</code></p>
           </div>
+        </div>
+
+        <div class="more">
+          <strong>Am Display: Laden stoppen</strong>
+          <p>Zum gewünschten Ladepunkt wischen und <b>Smart, Langsam oder Schnell 3 Sekunden gedrückt halten</b>. Kurzes Antippen wählt den Modus und gibt das Laden nach einem Stopp wieder frei. Das optionale Passwort schützt die Weboberfläche, nicht die Bedienung am Touchscreen.</p>
         </div>
 
         <details class="more">
