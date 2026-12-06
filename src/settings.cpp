@@ -25,6 +25,7 @@ void settings::load() {
   s.decoYear = prefs.getUShort("decoyear", 0);
   s.decoOffYear = prefs.getUShort("decooff", 0);
   s.screenTimeoutMin = prefs.getUChar("timeout", DEFAULT_SCREEN_TIMEOUT_MIN);
+  s.keepScreenOnWhileCharging = prefs.getBool("chargeawake", true);
   s.screenWindow = screen::Window::fromStored(prefs.getUInt(SCREEN_WINDOW_KEY, 0));
   s.autoUpdate = prefs.getBool("autoupd", DEFAULT_AUTO_UPDATE);
   s.boostButton = prefs.getBool("boost", false);
@@ -81,6 +82,7 @@ void settings::save() {
   prefs.putUShort("decoyear", s.decoYear);
   prefs.putUShort("decooff", s.decoOffYear);
   prefs.putUChar("timeout", s.screenTimeoutMin);
+  prefs.putBool("chargeawake", s.keepScreenOnWhileCharging);
   prefs.putUInt(SCREEN_WINDOW_KEY, s.screenWindow.store());
   prefs.putBool("autoupd", s.autoUpdate);
   prefs.putBool("boost", s.boostButton);
