@@ -223,7 +223,9 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, saisonale Deko, Helligkeit und Bildschirm-Timeout
   wirken sofort.
   Unter „System“ lässt sich die Zeitzone für die Displayuhr und das tägliche Einschalt-Zeitfenster ändern.
-  Standard ist `Europe/Berlin` mit Sommerzeit. Ladepläne werden weiterhin in evcc verwaltet.
+  Zur Auswahl stehen die 597 Namen und Aliasnamen der [IANA-Zeitzonendatenbank](https://www.iana.org/time-zones)
+  (Version 2026f, Zeitumstellungen bis Ende 2100). Standard ist `Europe/Berlin`. Ladepläne bleiben in evcc.
+  Für eine neuere Datenbank `python3 tools/gen_timezones.py /pfad/zu/tzdata` mit einem aktuellen `zic` ausführen.
   Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Name im Heimnetz oder am Schalter „Dimmen mit langsamer
   Taktung" starten das Display neu – der Knopf heißt dann „Speichern und neu starten". Oben steht, ob das Display
   evcc erreicht. Das WLAN bleibt unverändert.

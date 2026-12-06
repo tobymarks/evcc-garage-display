@@ -121,7 +121,7 @@ static bool timeValid(time_t now = time(nullptr));
 static int localYear() {
   const time_t now = time(nullptr);
   struct tm t;
-  localtime_r(&now, &t);
+  timezones::localTime(&now, &t);
   return t.tm_year + 1900;
 }
 
@@ -487,7 +487,7 @@ static bool decoActive() {
   if (!settings::get().seasonDeco || !timeValid()) return false;
   const time_t now = time(nullptr);
   struct tm t;
-  localtime_r(&now, &t);
+  timezones::localTime(&now, &t);
   return season::christmas(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
 }
 
@@ -548,7 +548,7 @@ static void endDecoOptOut() {
   if (!s.decoOffYear || !timeValid()) return;
   const time_t now = time(nullptr);
   struct tm t;
-  localtime_r(&now, &t);
+  timezones::localTime(&now, &t);
   if (!season::optOutOver(s.decoOffYear, t.tm_year + 1900, t.tm_mon + 1, t.tm_mday)) return;
   s.seasonDeco = true;
   s.decoOffYear = 0;
@@ -691,7 +691,7 @@ static void updateState() {
   if (timeValid()) {
     const time_t now = time(nullptr);
     struct tm t;
-    localtime_r(&now, &t);
+    timezones::localTime(&now, &t);
     strftime(clock, sizeof(clock), "%H:%M", &t);
   }
   ui::setNight(darkTheme());
@@ -746,13 +746,13 @@ static void updateState() {
     } else if (timeValid()) {
       const time_t now = time(nullptr);
       struct tm t;
-      localtime_r(&now, &t);
+      timezones::localTime(&now, &t);
       v.hour = t.tm_hour;
     }
     if (state.valid && timeValid()) {
       const time_t at = time(nullptr) - (millis() - state.updatedMs) / 1000;
       struct tm t;
-      localtime_r(&at, &t);
+      timezones::localTime(&at, &t);
       strftime(v.lastUpdate, sizeof(v.lastUpdate), "%H:%M", &t);
     }
     ui::render(v);
@@ -779,7 +779,7 @@ static void updateBacklight() {
 
   const Settings& s = settings::get();
   const time_t wallTime = s.screenWindow.enabled && timeStarted ? time(nullptr) : 0;
-  const auto mode = s.screenWindow.modeAt(wallTime, timeValid(wallTime));
+  const auto mode = s.screenWindow.modeAt(wallTime, timeValid(wallTime), timezones::localTime);
   // Nur echte Berührung und /wake zählen im Zeitplan. Ohne ihn bleibt das Portal sichtbar.
   const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, anyCharging(), deliberateWake) ||
                       (mode == screen::Mode::Legacy && portalActive);
@@ -1389,7 +1389,7 @@ static void handleSettings() {
 
   const Settings& s = settings::get();
   String h = page(SETTINGS_HEAD);
-  h.reserve(12288);
+  h.reserve(40960);
   if (web.hasArg("saved"))
     h += String("<p class=\"note\">") + tr("Gespeichert – die Änderung ist schon am Display zu sehen.") + "</p>";
   // autocomplete=off: Nach „Zurück“ im Browser steht der gespeicherte Stand da, nicht eine verworfene Eingabe
@@ -1533,12 +1533,30 @@ static void handleSettings() {
        option((int)Lang::De, s.language, "Deutsch") + option((int)Lang::En, s.language, "English") + "</select>";
   h += field("timezone", tr("Zeitzone"), tr("Gilt für die Uhrzeit am Display. Ladepläne bleiben in evcc.")) +
        "<select id=\"timezone\" name=\"timezone\">";
-  for (const auto& zone : timezones::OPTIONS) {
-    h += String("<option value=\"") + zone.name + "\"" +
-         (std::strcmp(zone.name, s.timeZone->name) == 0 ? " selected" : "") +
-         ">" + zone.name + "</option>";
+  const auto appendZoneOption = [&](const timezones::Zone& zone) {
+    h += (&zone == s.timeZone ? "<option selected>" : "<option>");
+    h += zone.name;
+    h += "</option>";
+  };
+  String previousGroup;
+  for (size_t i = 0; i < timezones::OPTION_COUNT; ++i) {
+    const auto& zone = timezones::OPTIONS[i];
+    const char* slash = strchr(zone.name, '/');
+    if (!slash) continue;
+    const String group(zone.name, slash - zone.name);
+    if (group != previousGroup) {
+      if (!previousGroup.isEmpty()) h += "</optgroup>";
+      h += String("<optgroup label=\"") + group + "\">";
+      previousGroup = group;
+    }
+    appendZoneOption(zone);
   }
-  h += "</select>";
+  h += String("</optgroup><optgroup label=\"") + tr("Weitere Namen") + "\">";
+  for (size_t i = 0; i < timezones::OPTION_COUNT; ++i) {
+    const auto& zone = timezones::OPTIONS[i];
+    if (!strchr(zone.name, '/')) appendZoneOption(zone);
+  }
+  h += "</optgroup></select>";
 
   h += field("name", tr("Name im Heimnetz"),
              fmt(tr("Das Display ist unter %s erreichbar. Mehrere Displays brauchen verschiedene Namen, z. B. "
@@ -1968,7 +1986,7 @@ static void startWebServer() {
 
 static void startNetworkServices() {
   if (!timeStarted) {
-    configTzTime(settings::get().timeZone->rule, NTP_SERVER_1, NTP_SERVER_2);
+    configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);
     timeStarted = true;
   }
   if (!webStarted) {
@@ -2010,6 +2028,7 @@ void setup() {
 
   recordBoot();
   settings::load();
+  timezones::use(*settings::get().timeZone);
   display::begin(settings::get().rotation, settings::get().backlightHz);
   brightness = settings::backlight();
   lastActivity = millis();
