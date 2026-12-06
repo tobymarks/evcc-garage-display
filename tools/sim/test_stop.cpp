@@ -4,6 +4,7 @@
 
 #include "icons.h"
 #include "lang.h"
+#include "touch_pin.h"
 #include "ui.h"
 
 static uint32_t ticks = 60000;
@@ -17,10 +18,15 @@ static bool limitEnergy;
 static float requestedLimit;
 static double co2Before;
 static int requestedCo2;
+static int settingsCalls, vehicleCalls, boostCalls;
+static touchpin::Gate* gate;
 
 uint32_t millis() { return ticks; }
 
 static void readTouch(lv_indev_t*, lv_indev_data_t* data) {
+  static bool wasPressed;
+  if (gate && pressed && !wasPressed) gate->notePress(ticks);
+  wasPressed = pressed;
   data->point = point;
   data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
@@ -29,6 +35,7 @@ static void touch(bool down, uint32_t duration) {
   pressed = down;
   for (uint32_t i = 0; i < duration; i += 20) {
     ticks += 20;
+    if (gate) ui::updateTouchPin();
     lv_timer_handler();
   }
 }
@@ -112,6 +119,107 @@ static void tap(lv_obj_t* label) {
   aimAt(label);
   touch(true, 100);
   touch(false, 100);
+}
+
+static void tapText(const char* label) { tap(visibleLabel(lv_screen_active(), label)); }
+
+static void typePin(const char* last = "#", const char* submit = "OK") {
+  for (int i = 0; i < 6; ++i) tapText(i == 5 ? last : "1");
+  tapText(submit);
+}
+
+static void testTouchPin() {
+  static touchpin::Record record{};
+  static touchpin::Gate lock({nullptr,
+      [](void*, const touchpin::Record* data) { if (data) record = *data; return true; },
+      [](uint8_t* out, size_t size) { memset(out, 42, size); },
+      [](const uint8_t*, const char* text, size_t size, uint8_t* out) {
+        memset(out, 0, sizeof(touchpin::Record::digest)); memcpy(out, text, size); return true;
+      }}, touchpin::Stored::Absent, record);
+  gate = &lock;
+  ui::setTouchPin(gate);
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.limitButton = view.co2Button = view.hasVehicles = view.boostButton = true;
+  view.state.valid = view.state.connected = view.state.charging = true;
+  view.state.mode = ChargeMode::Smart;
+  view.state.socBased = true;
+  view.state.co2Limit.supported = true;
+  view.state.batterySoc = 67;
+  view.state.hasBoost = true;
+  strcpy(view.clock, "10:03");
+  strcpy(view.state.title, "Test 107");
+  strcpy(view.state.vehicleTitle, "Fahrzeug 107");
+  view.pageCount = 2;
+  ui::render(view);
+  const int initial = selectionCount;
+  tapText("Test 107");
+  assert(ui::pinDialogOpen());
+  typePin();
+  assert(gate->allowsPortal());
+  typePin("*");
+  assert(gate->allowsPortal() && visibleLabel(lv_screen_active(), "Die PINs stimmen nicht überein."));
+  typePin();
+  assert(!ui::pinDialogOpen() && !gate->allows(ticks));
+
+  for (const char* label : {"Langsam", ICON_CAR " Fahrzeug 107", ICON_SETTINGS, ICON_BATTERY " 67 %"}) {
+    tapText(label);
+    if (!ui::pinDialogOpen()) fprintf(stderr, "Control did not open unlock: %s\n", label);
+    assert(ui::pinDialogOpen());
+    assert(selectionCount == initial && !vehicleCalls && !boostCalls);
+    tapText("Abbrechen");
+  }
+  aimAt(visibleLabel(lv_screen_active(), "Test 107"));
+  touch(true, 3200);
+  touch(false, 100);
+  assert(ui::pinDialogOpen() && settingsCalls == 0);
+  typePin("*");
+  assert(!gate->allows(ticks) && visibleLabel(lv_screen_active(), "Falsche PIN. 5 Sekunden warten."));
+  typePin();
+  assert(!gate->allows(ticks) && visibleLabel(lv_screen_active(), "Bitte 5 Sekunden warten."));
+  ticks += touchpin::RetryMs;
+  typePin();
+  assert(gate->allows(ticks) && selectionCount == initial && !settingsCalls);
+  tapText("Langsam");
+  assert(selectionCount == initial + 1);
+
+  aimAt(visibleLabel(lv_screen_active(), "Langsam"));
+  touch(true, 100);
+  ticks += touchpin::IdleMs;
+  touch(true, 20);
+  touch(false, 100);
+  assert(selectionCount == initial + 1 && !gate->allows(ticks));
+  if (ui::pinDialogOpen()) tapText("Abbrechen");
+  swipeDirection = 0;
+  aimAt(visibleLabel(lv_screen_active(), "Langsam"));
+  touch(true, 100);
+  point.x -= 80;
+  touch(true, 100);
+  touch(false, 100);
+  assert(swipeDirection == 1 && !ui::pinDialogOpen());
+
+  tapText("Test 107");
+  typePin();
+  tapText(ICON_SETTINGS);
+  assert(visibleLabel(lv_screen_active(), "Lade-Einstellungen"));
+  ticks += touchpin::IdleMs;
+  touch(false, 40);
+  assert(!visibleLabel(lv_screen_active(), "Lade-Einstellungen"));
+  assert(!gate->allows(ticks));
+
+  tapText("Test 107");
+  typePin();
+  aimAt(visibleLabel(lv_screen_active(), "Test 107"));
+  touch(true, 3200);
+  touch(false, 100);
+  assert(visibleLabel(lv_screen_active(), "Touch-PIN ausschalten") && !settingsCalls);
+  typePin("#", "Ausschalten");
+  assert(!ui::pinDialogOpen() && gate->allowsPortal() && !settingsCalls);
+  aimAt(visibleLabel(lv_screen_active(), "Test 107"));
+  touch(true, 3200);
+  touch(false, 100);
+  assert(settingsCalls == 1 && !ui::pinDialogOpen());
 }
 
 static lv_obj_t* findPageDots(lv_obj_t* screen) {
@@ -424,8 +532,8 @@ int main() {
   lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(input, readTouch);
   lv_indev_set_long_press_time(input, SETTINGS_LONG_PRESS_MS);
-  ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] {},
-            [](int direction) { swipeDirection = direction; }, nullptr, nullptr,
+  ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] { ++settingsCalls; },
+            [](int direction) { swipeDirection = direction; }, [] { ++boostCalls; }, [] { ++vehicleCalls; },
             [](bool energy, float value) { ++limitCalls; limitEnergy = energy; requestedLimit = value; },
             [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
   testEnergyFlowOrder();
@@ -527,6 +635,9 @@ int main() {
   touch(true, 3200);
   touch(false, 100);
   assert(selectionCount == 5 && selected == ChargeMode::Off);
+
+  settingsCalls = vehicleCalls = boostCalls = 0;
+  testTouchPin();
 
   puts("Energy-flow layout, loadpoint layout, charging settings and stop-charging touch tests passed");
 }

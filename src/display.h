@@ -21,6 +21,8 @@ uint32_t backlightHz();
 void setSleeping(bool sleeping);
 bool takeWakeRequest();
 uint32_t lastTouchMs();
+// Beobachtet den ersten Abtastwert einer Berührung, bevor LVGL eine Aktion auslöst.
+void onNewTouch(void (*callback)(uint32_t now));
 
 // Kennung, Firmware und Auflösung des Touch-Controllers (für die Diagnose)
 String touchInfo();
