@@ -9,7 +9,8 @@ und schaltet zwischen **Smart**, **Langsam** und **Schnell** um.
 </p>
 
 [Mehr Bildschirmansichten](https://tobymarks.github.io/evcc-garage-display/#ansichten) ·
-[Im Browser installieren](https://tobymarks.github.io/evcc-garage-display/#installieren)
+[Schnellstart und Browser-Installer](https://tobymarks.github.io/evcc-garage-display/#installieren) ·
+[English quick start](https://tobymarks.github.io/evcc-garage-display/quickstart.html)
 
 Hardware: Guition ESP32-4848S040C – ESP32-S3, 4" IPS 480×480 (ST7701S), kapazitiver Touch (GT911),
 Strom per USB-C. Bezugsquelle, die ich genutzt habe: [AliExpress](https://de.aliexpress.com/item/1005012911942193.html).
@@ -18,7 +19,7 @@ Der frühere Stand für das 2,8"-„Cheap Yellow Display" liegt im Git-Tag `cyd-
 
 **English:** The display and its settings pages are available in English. A newly flashed display starts in
 English; choose the language in the Wi-Fi setup portal ("Sprache / Language") or later under `/settings` → System.
-This guide and the diagnostics output are German only.
+The detailed README and diagnostics output are in German.
 
 **Anleitungen und häufige Fragen** für alle, die das Display nutzen: [Hilfe](https://tobymarks.github.io/evcc-garage-display/hilfe.html).
 Diese README beschreibt Funktionen und Technik.
