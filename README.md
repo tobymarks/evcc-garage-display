@@ -180,7 +180,7 @@ pio run -e panel_ota -t upload
 
 ### Automatische Updates
 
-Die Displays halten sich selbst aktuell: Alle 6 Stunden (erstmals 2 Minuten nach dem Start) lesen sie
+Die Guition-Displays halten sich selbst aktuell: Alle 6 Stunden (erstmals 2 Minuten nach dem Start) lesen sie
 `firmware/update.json` von der Projektseite. Gibt es eine andere Version, laden sie die Firmware über HTTPS
 (Zertifikat geprüft, MD5-Prüfsumme) – aber erst, wenn nicht geladen wird und 10 Minuten niemand das Display bedient hat.
 Startet die neue Firmware nicht sauber, kehrt der Bootloader beim nächsten Neustart zur alten zurück; sie gilt erst
@@ -212,7 +212,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
 | Drehung | `0` (je 90° im Uhrzeigersinn: 1, 2, 3) |
 | Design | `0` automatisch, `1` hell, `2` dunkel |
 | Bildschirm aus nach Minuten | `2` (`0` = immer an) |
-| Automatische Updates | `1` an (`0` = aus) |
+| Automatische Updates (nur Guition) | `1` an (`0` = aus) |
 | Name im Heimnetz | `evcc-garage` – bei mehreren Displays je einen eigenen, z. B. `evcc-kueche` |
 
 ## Später ändern
