@@ -780,8 +780,8 @@ static void updateBacklight() {
   const time_t wallTime = s.screenWindow.enabled && timeStarted ? time(nullptr) : 0;
   const auto mode = s.screenWindow.modeAt(wallTime, timeValid(wallTime));
   // Nur echte Berührung und /wake zählen im Zeitplan. Ohne ihn bleibt das Portal sichtbar.
-  const bool holdForCharging = s.keepScreenOnWhileCharging && anyCharging();
-  const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, holdForCharging, deliberateWake) ||
+  const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, anyCharging(), deliberateWake,
+                                         s.keepScreenOnWhileCharging) ||
                       (mode == screen::Mode::Legacy && portalActive);
   display::setSleeping(!keepOn);
 
@@ -1493,7 +1493,7 @@ static void handleSettings() {
   }
   h += "</select>";
   h += toggle("chargeawake", s.keepScreenOnWhileCharging, tr("Bildschirm beim Laden eingeschaltet lassen"),
-              tr("Wenn ausgeschaltet, gilt die Abschaltzeit auch beim Laden."));
+              tr("Wenn ausgeschaltet, gilt die Abschaltzeit auch beim Laden. Das tägliche Einschalt-Zeitfenster hat Vorrang."));
   h += toggle("screenwin", s.screenWindow.enabled, tr("Tägliches Einschalt-Zeitfenster"),
               tr("Im Zeitfenster bleibt der Bildschirm an. Außerhalb wecken Antippen oder /wake ihn für höchstens "
                  "5 Minuten, bei „Nie“ für 1 Minute. Ohne gültige Uhrzeit bleibt das Verhalten unverändert."));
