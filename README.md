@@ -222,6 +222,8 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   antippen lässt (Fahrzeug wechseln, Ladelimit, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
   aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, saisonale Deko, Helligkeit und Bildschirm-Timeout
   wirken sofort.
+  Unter „System“ lässt sich die Zeitzone für die Displayuhr und das tägliche Einschalt-Zeitfenster ändern.
+  Standard ist `Europe/Berlin` mit Sommerzeit. Ladepläne werden weiterhin in evcc verwaltet.
   Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Name im Heimnetz oder am Schalter „Dimmen mit langsamer
   Taktung" starten das Display neu – der Knopf heißt dann „Speichern und neu starten". Oben steht, ob das Display
   evcc erreicht. Das WLAN bleibt unverändert.

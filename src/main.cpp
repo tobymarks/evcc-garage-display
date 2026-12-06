@@ -129,7 +129,7 @@ static int localYear() {
 
 // Übernimmt die Werte aus dem Portal oder von /settings (gleiche Feldnamen).
 // Liefert true, wenn die Änderung erst nach einem Neustart wirkt (Verbindung, Drehung, Passwort, Taktung, Sprache,
-// Name im Heimnetz);
+// Zeitzone und Name im Heimnetz);
 // alles andere liest die Oberfläche laufend aus den Einstellungen.
 static bool applySettings(std::function<String(const char*)> value) {
   Settings& s = settings::get();
@@ -139,6 +139,7 @@ static bool applySettings(std::function<String(const char*)> value) {
   const uint8_t oldRotation = s.rotation;
   const uint32_t oldBacklightHz = s.backlightHz;
   const uint8_t oldLanguage = s.language;
+  const char* oldTimeZone = s.timeZone->name;
   s.evccHost = value("host");
   s.evccHost.trim();
   // Nur der Rechnername zählt: "http://" davor und einen Pfad dahinter verzeihen
@@ -204,6 +205,8 @@ static bool applySettings(std::function<String(const char*)> value) {
     s.language = (uint8_t)Lang::En;
   else if (language == "de" || language == "0")
     s.language = (uint8_t)Lang::De;
+  // Im WLAN-Portal und in älteren Formularen fehlt das Feld.
+  if (const auto* zone = timezones::find(value("timezone").c_str())) s.timeZone = zone;
   // Name im Heimnetz; leer oder ohne brauchbares Zeichen bleibt der bisherige
   const String hostname = settings::cleanHostname(value("name"));
   if (!hostname.isEmpty()) s.hostname = hostname;
@@ -218,7 +221,7 @@ static bool applySettings(std::function<String(const char*)> value) {
   settings::save();
   return s.evccHost != oldHost || s.evccPort != oldPort || settings::loadpointsText(s) != oldLps ||
          s.rotation != oldRotation || s.password != oldPassword || s.backlightHz != oldBacklightHz ||
-         s.language != oldLanguage || s.hostname != oldHostname;
+         s.language != oldLanguage || std::strcmp(s.timeZone->name, oldTimeZone) != 0 || s.hostname != oldHostname;
 }
 
 static void saveParams() {
@@ -1281,7 +1284,7 @@ const snap=()=>new URLSearchParams(new FormData(f)).toString();sync();const s0=s
 const ts=$('#tosolar');
 const upd=()=>{sync();const fd=new FormData(f);dn.hidden=snap()==s0;
 ts.textContent=dn.hidden?'{{Solarseite einrichten}}':'{{Speichern und Solarseite einrichten}}';
-bt.textContent=['host','port','lp','rot','pw','pwclear','slowbl','lang','name'].some(k=>(fd.get(k)||'')!=(f0.get(k)||''))
+bt.textContent=['host','port','lp','rot','pw','pwclear','slowbl','lang','timezone','name'].some(k=>(fd.get(k)||'')!=(f0.get(k)||''))
 ?'{{Speichern und neu starten}}':'{{Speichern}}'};
 f.addEventListener('input',upd);f.addEventListener('change',upd);
 lp.addEventListener('change',()=>pageChoices(home.value,pos.value));
@@ -1528,6 +1531,15 @@ static void handleSettings() {
   // In beiden Sprachen beschriftet, damit die Auswahl auch findet, wer die eingestellte Sprache nicht liest
   h += field("lang", "Sprache / Language") + "<select id=\"lang\" name=\"lang\">" +
        option((int)Lang::De, s.language, "Deutsch") + option((int)Lang::En, s.language, "English") + "</select>";
+  h += field("timezone", tr("Zeitzone"), tr("Gilt für die Uhrzeit am Display. Ladepläne bleiben in evcc.")) +
+       "<select id=\"timezone\" name=\"timezone\">";
+  for (const auto& zone : timezones::OPTIONS) {
+    h += String("<option value=\"") + zone.name + "\"" +
+         (std::strcmp(zone.name, s.timeZone->name) == 0 ? " selected" : "") +
+         ">" + zone.name + "</option>";
+  }
+  h += "</select>";
+
   h += field("name", tr("Name im Heimnetz"),
              fmt(tr("Das Display ist unter %s erreichbar. Mehrere Displays brauchen verschiedene Namen, z. B. "
                     "evcc-kueche. Erlaubt sind a–z, 0–9 und Bindestrich."),
@@ -1956,7 +1968,7 @@ static void startWebServer() {
 
 static void startNetworkServices() {
   if (!timeStarted) {
-    configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
+    configTzTime(settings::get().timeZone->rule, NTP_SERVER_1, NTP_SERVER_2);
     timeStarted = true;
   }
   if (!webStarted) {
