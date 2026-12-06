@@ -139,7 +139,7 @@ static bool applySettings(std::function<String(const char*)> value) {
   const uint8_t oldRotation = s.rotation;
   const uint32_t oldBacklightHz = s.backlightHz;
   const uint8_t oldLanguage = s.language;
-  const char* oldTimeZone = s.timeZone->name;
+  const auto* oldTimeZone = s.timeZone;
   s.evccHost = value("host");
   s.evccHost.trim();
   // Nur der Rechnername zählt: "http://" davor und einen Pfad dahinter verzeihen
@@ -221,7 +221,7 @@ static bool applySettings(std::function<String(const char*)> value) {
   settings::save();
   return s.evccHost != oldHost || s.evccPort != oldPort || settings::loadpointsText(s) != oldLps ||
          s.rotation != oldRotation || s.password != oldPassword || s.backlightHz != oldBacklightHz ||
-         s.language != oldLanguage || std::strcmp(s.timeZone->name, oldTimeZone) != 0 || s.hostname != oldHostname;
+         s.language != oldLanguage || s.timeZone != oldTimeZone || s.hostname != oldHostname;
 }
 
 static void saveParams() {
