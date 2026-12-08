@@ -259,7 +259,7 @@ static void setupPortal() {
   pLon = new WiFiManagerParameter("lon", tr("Längengrad (für Tag/Nacht)"), lon, 11);
   pRotate = new WiFiManagerParameter("rot", tr("Drehung: 0–3 (je 90° im Uhrzeigersinn)"), rot, 1);
   pTheme = new WiFiManagerParameter("theme", tr("Design: 0 = automatisch (Sonnenstand), 1 = immer hell, 2 = immer dunkel"), theme, 1);
-  pTimeout = new WiFiManagerParameter("timeout", tr("Bildschirm aus nach Minuten ohne Ladung und Bedienung (0 = immer an)"), timeout, 3);
+  pTimeout = new WiFiManagerParameter("timeout", tr("Bildschirm-Timeout in Minuten (0 = immer an)"), timeout, 3);
   pAutoUpdate = new WiFiManagerParameter("autoupd", tr("Automatische Updates: 1 = an, 0 = aus"), autoUpdate, 1);
   pName = new WiFiManagerParameter(
       "name", tr("Name im Heimnetz (a–z, 0–9, -). Bei mehreren Displays je einen eigenen, z. B. evcc-kueche"),

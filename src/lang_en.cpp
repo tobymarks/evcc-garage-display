@@ -140,8 +140,7 @@ static const lang::Pair PAIRS[] = {
     {"Drehung: 0–3 (je 90° im Uhrzeigersinn)", "Rotation: 0–3 (90° clockwise each)"},
     {"Design: 0 = automatisch (Sonnenstand), 1 = immer hell, 2 = immer dunkel",
      "Theme: 0 = automatic (position of the sun), 1 = always light, 2 = always dark"},
-    {"Bildschirm aus nach Minuten ohne Ladung und Bedienung (0 = immer an)",
-     "Screen off after minutes without charging or use (0 = always on)"},
+    {"Bildschirm-Timeout in Minuten (0 = immer an)", "Screen timeout in minutes (0 = always on)"},
     {"Automatische Updates: 1 = an, 0 = aus", "Automatic updates: 1 = on, 0 = off"},
 
     // ---------- Einstellungsseite (/settings) ----------
