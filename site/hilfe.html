@@ -52,7 +52,7 @@
           <p class="guide-sub">Etwa zehn Minuten. Du brauchst einen Computer mit Chrome, Edge oder Firefox ab Version 151 und ein Handy.</p>
           <ol>
             <li>
-              Das Display mit einem <b>Datenkabel</b> an den Computer stecken, am zuverlässigsten von USB-A auf USB-C.
+              Das Display mit einem <b>USB-Datenkabel</b> an den Computer stecken.
             </li>
             <li>
               Auf der <a href="./#installieren">Startseite</a> „Installieren“ klicken und den Port wählen (meist „USB
@@ -209,11 +209,12 @@
             </p>
           </details>
           <details class="more" id="kein-port">
-            <summary>Beim Installieren erscheint kein passender Port</summary>
+            <summary>Kein passender Port oder „Failed to open serial port“</summary>
             <p>
-              Ein anderes Kabel probieren. Reine Ladekabel übertragen keine Daten, und USB-C auf USB-C klappt nicht an
-              jedem Rechner. Unter Windows heißt der Port „USB-SERIAL CH340 (COM…)“. Fehlt er, ist der CH340-Treiber
-              nicht installiert.
+              Erst ein anderes USB-Datenkabel probieren, je nach Rechner USB-A auf USB-C oder USB-C auf USB-C.
+              Reine Ladekabel übertragen keine Daten. Unter Windows den Geräte-Manager öffnen und schauen, welcher
+              Anschluss beim Einstecken dazukommt. Meist heißt er „USB-SERIAL CH340 (COM…)“. Wenn auch mit einem
+              anderen Datenkabel kein neuer Anschluss erscheint, den CH340-Treiber prüfen.
             </p>
           </details>
           <details class="more" id="failed-initialize">
