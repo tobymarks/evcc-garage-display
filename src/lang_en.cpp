@@ -248,6 +248,7 @@ static const lang::Pair PAIRS[] = {
     {"Installiert neue Versionen, sobald das Display zehn Minuten nicht gebraucht wird und kein Auto lädt.",
      "Installs new versions once the display has not been used for ten minutes and no car is charging."},
     {"Passwort", "Password"},
+    {"Schützt diese Seite, Benutzername „%s“. ", "Protects this page. Username: %s. "},
     {"Schützt diese Seite und Firmware-Uploads im Heimnetz, Benutzername „%s“. ",
      "Protects this page and firmware uploads on your home network; the user name is “%s”. "},
     {"Aktuell ist keines gesetzt.", "None is set at the moment."},

@@ -238,7 +238,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   Geräteliste des Routers; auch die Adressen für `/wake` und `/sleep` und der Upload per PlatformIO nutzen ihn.
   Erlaubt sind a–z, 0–9 und Bindestrich, höchstens 24 Zeichen; Umlaute werden umschrieben.
 - **Passwort (optional):** unter „System" setzen. Danach verlangen alle Seiten des Displays die Anmeldung als
-  `admin`, und Firmware-Uploads im Heimnetz brauchen dasselbe Passwort (`--auth=…` bei `espota`,
+  `admin`, und Firmware-Uploads im Heimnetz (Guition) brauchen dasselbe Passwort (`--auth=…` bei `espota`,
   in PlatformIO `upload_flags = --auth=…`). Es wird unverschlüsselt im Heimnetz übertragen – also kein Passwort
   verwenden, das woanders gilt. Vergessen? Am Display das Portal öffnen (siehe nächster Punkt) und dort
   speichern: das löscht das Passwort.
@@ -412,8 +412,8 @@ build uses its own flash layout. On first boot the setup portal starts in
 English and asks for Wi-Fi and the address of the evcc server.
 
 The project web installer and automatic/manual checks for published updates
-are available for the Guition target. The Waveshare settings page shows the
-installed version and links to these USB instructions.
+are available for the Guition target. Waveshare firmware updates use USB. The Waveshare build disables ArduinoOTA,
+and its settings page shows the installed version and links to these USB instructions.
 
 The JD9365DA register table comes from the
 [Waveshare board support package](https://github.com/waveshareteam/waveshare_boards/blob/9be477dc7edf81b4b61b0163470214da857ef481/boards/esp32_p4_wifi6_touch_lcd_4b/jd9365_720_720_init.h)

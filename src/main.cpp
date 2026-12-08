@@ -2,7 +2,11 @@
 // zwischen PV, Smart und Schnell um. Hardware: Guition ESP32-4848S040C (4", 480x480).
 
 #include <Arduino.h>
+#ifdef GARAGE_WAVESHARE_P4_86
+#include <ESPmDNS.h>
+#else
 #include <ArduinoOTA.h>
+#endif
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
@@ -48,7 +52,9 @@ static WiFiManagerParameter* pName;
 static WebServer web(8080);  // Port 80 gehört dem Einstellungsportal
 
 static bool portalActive = false;
+#ifndef GARAGE_WAVESHARE_P4_86
 static bool otaStarted = false;
+#endif
 static bool timeStarted = false;
 static bool webStarted = false;
 static uint32_t restartAt = 0;
@@ -1585,8 +1591,13 @@ static void handleSettings() {
     h += toggle("autoupd", s.autoUpdate, tr("Automatische Updates"),
                 tr("Installiert neue Versionen, sobald das Display zehn Minuten nicht gebraucht wird und kein Auto lädt."));
   }
+#ifdef GARAGE_WAVESHARE_P4_86
+  const char* passwordHint = tr("Schützt diese Seite, Benutzername „%s“. ");
+#else
+  const char* passwordHint = tr("Schützt diese Seite und Firmware-Uploads im Heimnetz, Benutzername „%s“. ");
+#endif
   h += field("pw", tr("Passwort"),
-             (fmt(tr("Schützt diese Seite und Firmware-Uploads im Heimnetz, Benutzername „%s“. "), WEB_USER) +
+             (fmt(passwordHint, WEB_USER) +
               (s.password.isEmpty() ? tr("Aktuell ist keines gesetzt.")
                                     : tr("Aktuell ist eines gesetzt; leer lassen, um es zu behalten.")) +
               tr(" Vergessen? Speichern im WLAN-Portal am Display löscht es."))
@@ -2018,8 +2029,13 @@ static void startNetworkServices() {
   }
   if (!webStarted) {
     startWebServer();
+#ifdef GARAGE_WAVESHARE_P4_86
+    // ArduinoOTA starts mDNS on Guition. Publish the hostname independently on Waveshare.
+    MDNS.begin(settings::get().hostname.c_str());
+#endif
     webStarted = true;
   }
+#ifndef GARAGE_WAVESHARE_P4_86
   if (!otaStarted) {
     ArduinoOTA.setHostname(settings::get().hostname.c_str());
     // Das Passwort aus den Einstellungen gilt auch für Firmware-Uploads im Heimnetz
@@ -2046,6 +2062,7 @@ static void startNetworkServices() {
     ArduinoOTA.begin();
     otaStarted = true;
   }
+#endif
 }
 
 // ---------- Arduino ----------
@@ -2171,7 +2188,9 @@ void loop() {
 
   if (WiFi.status() == WL_CONNECTED) {
     startNetworkServices();
+#ifndef GARAGE_WAVESHARE_P4_86
     ArduinoOTA.handle();
+#endif
     web.handleClient();
   }
   // Steht ein Neustart an (Update installiert, Firmware hochgeladen, Einstellungen gespeichert), beginnt
