@@ -358,7 +358,7 @@ static const lang::Pair PAIRS[] = {
     {"Kachel rechts", "Right tile"},
     {"Leere Kachel", "Empty tile"},
     {"Zeitzone", "Time zone"},
-    {"Weitere Namen", "Other names"},
+    {"Aktuelle Zeitzone", "Current time zone"},
     {"Gilt für die Uhrzeit am Display. Ladepläne bleiben in evcc.",
      "Applies to the display clock. Charging plans stay in evcc."},
     {"Anlage 1", "System 1"},

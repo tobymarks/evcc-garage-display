@@ -1389,7 +1389,7 @@ static void handleSettings() {
 
   const Settings& s = settings::get();
   String h = page(SETTINGS_HEAD);
-  h.reserve(40960);
+  h.reserve(12288);
   if (web.hasArg("saved"))
     h += String("<p class=\"note\">") + tr("Gespeichert – die Änderung ist schon am Display zu sehen.") + "</p>";
   // autocomplete=off: Nach „Zurück“ im Browser steht der gespeicherte Stand da, nicht eine verworfene Eingabe
@@ -1538,25 +1538,27 @@ static void handleSettings() {
     h += zone.name;
     h += "</option>";
   };
+  bool selectedInMenu = false;
   String previousGroup;
-  for (size_t i = 0; i < timezones::OPTION_COUNT; ++i) {
-    const auto& zone = timezones::OPTIONS[i];
+  for (size_t i = 0; i < timezones::MENU_OPTION_COUNT; ++i) {
+    const auto& zone = *timezones::MENU_OPTIONS[i];
     const char* slash = strchr(zone.name, '/');
-    if (!slash) continue;
-    const String group(zone.name, slash - zone.name);
+    const String group = slash ? String(zone.name, slash - zone.name) : String(zone.name);
     if (group != previousGroup) {
       if (!previousGroup.isEmpty()) h += "</optgroup>";
       h += String("<optgroup label=\"") + group + "\">";
       previousGroup = group;
     }
     appendZoneOption(zone);
+    selectedInMenu |= &zone == s.timeZone;
   }
-  h += String("</optgroup><optgroup label=\"") + tr("Weitere Namen") + "\">";
-  for (size_t i = 0; i < timezones::OPTION_COUNT; ++i) {
-    const auto& zone = timezones::OPTIONS[i];
-    if (!strchr(zone.name, '/')) appendZoneOption(zone);
+  h += "</optgroup>";
+  if (!selectedInMenu) {
+    h += String("<optgroup label=\"") + tr("Aktuelle Zeitzone") + "\">";
+    appendZoneOption(*s.timeZone);
+    h += "</optgroup>";
   }
-  h += "</optgroup></select>";
+  h += "</select>";
 
   h += field("name", tr("Name im Heimnetz"),
              fmt(tr("Das Display ist unter %s erreichbar. Mehrere Displays brauchen verschiedene Namen, z. B. "

@@ -14,6 +14,8 @@ struct Zone {
 
 extern const Zone OPTIONS[];
 extern const size_t OPTION_COUNT;
+extern const Zone* const MENU_OPTIONS[];
+extern const size_t MENU_OPTION_COUNT;
 const Zone* find(const char* name);
 const Zone& defaultZone();
 

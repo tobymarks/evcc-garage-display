@@ -13,6 +13,7 @@ struct Transition {
 #include "timezone_data.inc"
 
 const size_t OPTION_COUNT = sizeof(OPTIONS) / sizeof(OPTIONS[0]);
+const size_t MENU_OPTION_COUNT = sizeof(MENU_OPTIONS) / sizeof(MENU_OPTIONS[0]);
 static const Zone* selected;
 static constexpr int SECONDS_PER_DAY = 86400;
 
