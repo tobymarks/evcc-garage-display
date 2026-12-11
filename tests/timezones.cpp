@@ -22,7 +22,7 @@ static void use(const char* name) {
 
 int main() {
   assert(timezones::OPTION_COUNT == 597);
-  assert(timezones::MENU_OPTION_COUNT == 92);
+  assert(timezones::MENU_OPTION_COUNT == 93);
   assert(!timezones::find("Invalid/Zone"));
   assert(std::strcmp(timezones::defaultZone().name, "Europe/Berlin") == 0);
   for (size_t i = 0; i < timezones::OPTION_COUNT; ++i)
@@ -30,15 +30,16 @@ int main() {
 
   bool hasUtc = false;
   bool hasLisbon = false;
+  bool hasBerlin = false;
   for (size_t i = 0; i < timezones::MENU_OPTION_COUNT; ++i) {
     const auto* zone = timezones::MENU_OPTIONS[i];
     assert(zone != timezones::find("US/Eastern"));
-    assert(zone != &timezones::defaultZone());
+    hasBerlin |= zone == &timezones::defaultZone();
     hasUtc |= zone == timezones::find("Etc/UTC");
     hasLisbon |= zone == timezones::find("Europe/Lisbon");
     if (i) assert(std::strcmp(timezones::MENU_OPTIONS[i - 1]->name, zone->name) < 0);
   }
-  assert(hasUtc && hasLisbon);
+  assert(hasUtc && hasLisbon && hasBerlin);
 
   use("Europe/Lisbon");
   assert(timezones::offsetSeconds(utc(2026, 1, 15)) == 0);

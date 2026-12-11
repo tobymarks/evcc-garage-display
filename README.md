@@ -224,8 +224,8 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   wirken sofort.
   Unter „System“ lässt sich die Zeitzone für die Displayuhr und das tägliche Einschalt-Zeitfenster ändern.
   Die Auswahl verwendet die [IANA-Liste zonenow.tab](https://data.iana.org/time-zones/tzdb/zonenow.tab)
-  plus `Etc/UTC`. Gespeicherte Zeitzonen bleiben auch dann verfügbar, wenn sie nicht in der Liste stehen.
-  Standard ist `Europe/Berlin`. Ladepläne bleiben in evcc.
+  plus `Etc/UTC` und die Standardzone `Europe/Berlin`. Gespeicherte Zeitzonen bleiben auch dann verfügbar,
+  wenn sie nicht in der Liste stehen. Ladepläne bleiben in evcc.
   Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Zeitzone, Name im Heimnetz
   oder am Schalter „Dimmen mit langsamer
   Taktung" starten das Display neu – der Knopf heißt dann „Speichern und neu starten". Oben steht, ob das Display

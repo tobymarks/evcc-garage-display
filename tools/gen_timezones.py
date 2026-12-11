@@ -39,7 +39,8 @@ def offset_transitions(path):
 
 def generate(source, output):
     version = (source / "version").read_text().strip()
-    current_names = {"Etc/UTC"}
+    # Keep the default selectable even when IANA uses another representative for CET.
+    current_names = {"Etc/UTC", "Europe/Berlin"}
     for row in (source / "zonenow.tab").read_text(encoding="utf-8").splitlines():
         if row and not row.startswith("#"):
             current_names.add(row.split("\t")[2])
