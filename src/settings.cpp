@@ -108,8 +108,6 @@ void settings::save() {
 
 Settings& settings::get() { return s; }
 
-uint8_t settings::backlight() { return (uint16_t)s.brightnessPct * 255 / 100; }
-
 void settings::parseLoadpoints(const char* text, Settings& out) {
   out.loadpointCount = 0;
   for (const char* p = text; *p && out.loadpointCount < MAX_LOADPOINTS;) {

@@ -421,12 +421,11 @@
             <p>
               Wird nicht geladen und nichts bedient, geht er nach 2 Minuten aus. Die Zeit lässt sich unter „Bildschirm“
               einstellen, mit <code>0</code> bleibt er immer an. Antippen weckt ihn, ohne eine Taste auszulösen. Beim
-              Einstecken und beim Start oder Ende des Ladens geht er von selbst an. Eine Nachtdimmung gibt es bewusst
-              nicht: Wer vor dem Display steht, hat in der Garage Licht an.
+              Einstecken und beim Start oder Ende des Ladens geht er von selbst an, sofern kein Zeitfenster aktiv ist.
             </p>
           </details>
           <details class="more" id="bewegungsmelder">
-            <summary>Bildschirm per Bewegungsmelder oder Home Assistant schalten</summary>
+            <summary>Bildschirm per Bewegungsmelder oder Home Assistant schalten und dimmen</summary>
             <p>
               <code>http://evcc-garage.local:8080/wake</code> wirkt wie eine Berührung, <code>/sleep</code> schaltet
               den Bildschirm sofort aus, bis zur nächsten Berührung oder bis sich am Ladepunkt etwas tut. Ist ein
@@ -436,7 +435,15 @@
   garagendisplay_an:
     url: "http://evcc-garage.local:8080/wake"
   garagendisplay_aus:
-    url: "http://evcc-garage.local:8080/sleep"</code></pre>
+    url: "http://evcc-garage.local:8080/sleep"
+  garagendisplay_helligkeit:
+    url: "http://evcc-garage.local:8080/backlight?pct={{ pct }}"</code></pre>
+            <p>
+              Für die Helligkeit den Befehl z. B. mit <code>pct: 30</code> aufrufen. Erlaubt sind ganze Zahlen von
+              10 bis 100, ohne weitere Parameter. Der Wert gilt bis zum Neustart. Ein ausgeschalteter Bildschirm
+              bleibt aus und nutzt den Wert beim nächsten Aufwachen. Die Taktung bleibt unverändert. Falls das Display
+              beim Dimmen dunkel bleibt, probier unter „Bildschirm“ den Schalter „Dimmen mit langsamer Taktung“.
+            </p>
           </details>
         </div>
 
