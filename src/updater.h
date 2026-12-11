@@ -6,6 +6,12 @@
 // und installiert neue Firmware, wenn das Display gerade nicht gebraucht wird.
 // Startet die neue Firmware nicht sauber, kehrt der Bootloader zur alten zurück.
 namespace updater {
+#ifdef GARAGE_WAVESHARE_P4_86
+constexpr bool usesProjectFeed = false;
+#else
+constexpr bool usesProjectFeed = true;
+#endif
+
 enum class Event : uint8_t { None, Installing, Done, Failed };
 
 void begin();

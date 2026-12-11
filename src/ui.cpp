@@ -1,5 +1,7 @@
 #include "ui.h"
 
+#include "board.h"
+
 #include <lvgl.h>
 #include <stdarg.h>
 
@@ -56,19 +58,19 @@ static ui::Callback vehicleCb;
 static ui::LimitCallback limitCb;
 static ui::Co2Callback co2Cb;
 
-// Raster für 480x480
+// Bildschirmraster
 static constexpr int MARGIN = 24;
 static constexpr int HEADER_H = 64;
 static constexpr int HEADER_MIN_W = 300;  // Mindestbreite der Titelfläche zum Drücken
 static constexpr int TITLE_GAP = 16;      // Abstand des Titels zum nächsten Element rechts
 static constexpr int SEG_H = 84;
-static constexpr int SEG_Y = 480 - MARGIN - SEG_H;  // Modusumschalter unten
+static constexpr int SEG_Y = LCD_HEIGHT - MARGIN - SEG_H;  // Modusumschalter unten
 static constexpr int LOADPOINT_SEG_H = 72;
 static constexpr int LOADPOINT_SEG_BOTTOM = 16;
 static constexpr int SOLAR_DOTS_RESERVE = 12;
 static constexpr uint32_t STOP_HOLD_MS = 3000;
 static constexpr int MODE_DRAG_PX = 10;
-static constexpr int CONTENT_W = 480 - 2 * MARGIN;
+static constexpr int CONTENT_W = LCD_WIDTH - 2 * MARGIN;
 static constexpr int BAR_H = 40;   // Energiebalken wie in evcc, Werte stehen im Balken
 static constexpr int BAR_PAD = 6;  // Mindestabstand des Werts zum Rand seines Abschnitts
 static constexpr int TILE_GAP = 12;
@@ -643,7 +645,7 @@ static void buildMain() {
 
   mid = makeBox(scrMain);
   lv_obj_set_pos(mid, 0, HEADER_H);
-  lv_obj_set_size(mid, 480, SEG_Y - HEADER_H);
+  lv_obj_set_size(mid, LCD_WIDTH, SEG_Y - HEADER_H);
   lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
@@ -833,7 +835,7 @@ static void buildMain() {
 
 static void buildPicker() {
   picker = makeBox(scrMain);
-  lv_obj_set_size(picker, 480, 480);
+  lv_obj_set_size(picker, LCD_WIDTH, LCD_HEIGHT);
   lv_obj_set_style_bg_opa(picker, LV_OPA_COVER, 0);
   lv_obj_add_flag(picker, LV_OBJ_FLAG_CLICKABLE);         // fängt Berührungen ab
   lv_obj_remove_flag(picker, LV_OBJ_FLAG_GESTURE_BUBBLE);  // kein Wischen zum nächsten Ladepunkt
@@ -859,7 +861,7 @@ static void buildPicker() {
 
   btnPickCancel = makeBox(picker);
   lv_obj_set_size(btnPickCancel, CONTENT_W, PICK_CANCEL_H);
-  lv_obj_set_pos(btnPickCancel, MARGIN, 480 - MARGIN - PICK_CANCEL_H);
+  lv_obj_set_pos(btnPickCancel, MARGIN, LCD_HEIGHT - MARGIN - PICK_CANCEL_H);
   lv_obj_set_style_radius(btnPickCancel, PICK_CANCEL_H / 2, 0);
   lv_obj_set_style_border_width(btnPickCancel, 1, 0);
   lv_obj_set_style_bg_opa(btnPickCancel, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -901,7 +903,7 @@ static void onAskAnswer(lv_event_t* e) {
 
 static void buildAsk() {
   ask = makeBox(scrMain);
-  lv_obj_set_size(ask, 480, 480);
+  lv_obj_set_size(ask, LCD_WIDTH, LCD_HEIGHT);
   lv_obj_set_style_bg_color(ask, lv_color_black(), 0);
   lv_obj_set_style_bg_opa(ask, ASK_SCRIM, 0);
   lv_obj_add_flag(ask, LV_OBJ_FLAG_CLICKABLE);         // fängt Berührungen ab, die Tasten darunter bleiben still
@@ -1528,7 +1530,7 @@ static void renderPicker() {
   const int count = pickerEnergy ? (int)(sizeof(PICK_ENERGY) / sizeof(PICK_ENERGY[0]))
                                  : (int)(sizeof(PICK_SOC) / sizeof(PICK_SOC[0]));
   const int rows = (count + 2) / 3;
-  const int areaH = 480 - MARGIN - PICK_CANCEL_H - PICK_GAP - 4 - PICK_TOP;
+  const int areaH = LCD_HEIGHT - MARGIN - PICK_CANCEL_H - PICK_GAP - 4 - PICK_TOP;
   const int w = (CONTENT_W - 2 * PICK_GAP) / 3;
   const int h = (areaH - (rows - 1) * PICK_GAP) / rows;
   const float current = limitValue(v);
@@ -1578,9 +1580,9 @@ static void renderDots(const UiView& v) {
   const Theme& t = *theme;
   const bool multi = v.pageCount > 1;
   setVisible(dots, multi);
-  const int solarBottom = 480 - MARGIN - (multi ? SOLAR_DOTS_RESERVE : 0);
+  const int solarBottom = LCD_HEIGHT - MARGIN - (multi ? SOLAR_DOTS_RESERVE : 0);
   const int footer = multi ? DOTS_BOTTOM + DOT + DOTS_GAP : LOADPOINT_SEG_BOTTOM;
-  const int loadpointSegY = 480 - footer - LOADPOINT_SEG_H;
+  const int loadpointSegY = LCD_HEIGHT - footer - LOADPOINT_SEG_H;
   lv_obj_set_y(segBg, loadpointSegY);
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
   // Die Solarseite hat keine Modustasten: ihre Mitte reicht bis dorthin, wo sie sonst enden

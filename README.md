@@ -180,7 +180,7 @@ pio run -e panel_ota -t upload
 
 ### Automatische Updates
 
-Die Displays halten sich selbst aktuell: Alle 6 Stunden (erstmals 2 Minuten nach dem Start) lesen sie
+Die Guition-Displays halten sich selbst aktuell: Alle 6 Stunden (erstmals 2 Minuten nach dem Start) lesen sie
 `firmware/update.json` von der Projektseite. Gibt es eine andere Version, laden sie die Firmware über HTTPS
 (Zertifikat geprüft, MD5-Prüfsumme) – aber erst, wenn nicht geladen wird und 10 Minuten niemand das Display bedient hat.
 Startet die neue Firmware nicht sauber, kehrt der Bootloader beim nächsten Neustart zur alten zurück; sie gilt erst
@@ -212,7 +212,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
 | Drehung | `0` (je 90° im Uhrzeigersinn: 1, 2, 3) |
 | Design | `0` automatisch, `1` hell, `2` dunkel |
 | Bildschirm aus nach Minuten | `2` (`0` = immer an) |
-| Automatische Updates | `1` an (`0` = aus) |
+| Automatische Updates (nur Guition) | `1` an (`0` = aus) |
 | Name im Heimnetz | `evcc-garage` – bei mehreren Displays je einen eigenen, z. B. `evcc-kueche` |
 
 ## Später ändern
@@ -238,7 +238,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   Geräteliste des Routers; auch die Adressen für `/wake` und `/sleep` und der Upload per PlatformIO nutzen ihn.
   Erlaubt sind a–z, 0–9 und Bindestrich, höchstens 24 Zeichen; Umlaute werden umschrieben.
 - **Passwort (optional):** unter „System" setzen. Danach verlangen alle Seiten des Displays die Anmeldung als
-  `admin`, und Firmware-Uploads im Heimnetz brauchen dasselbe Passwort (`--auth=…` bei `espota`,
+  `admin`, und Firmware-Uploads im Heimnetz (Guition) brauchen dasselbe Passwort (`--auth=…` bei `espota`,
   in PlatformIO `upload_flags = --auth=…`). Es wird unverschlüsselt im Heimnetz übertragen – also kein Passwort
   verwenden, das woanders gilt. Vergessen? Am Display das Portal öffnen (siehe nächster Punkt) und dort
   speichern: das löscht das Passwort.
@@ -395,3 +395,29 @@ MIT – siehe [LICENSE](LICENSE). Mitgelieferte Fremdinhalte:
 - [Montserrat](https://github.com/JulietaUla/Montserrat) – SIL Open Font License 1.1 ([tools/fonts/OFL-Montserrat.txt](tools/fonts/OFL-Montserrat.txt))
 - [Shopicons](https://github.com/H2D2-Design/h2d2-shopicons) und [Material Symbols](https://github.com/google/material-design-icons) – Apache-2.0 ([tools/icons/LICENSE-shopicons](tools/icons/LICENSE-shopicons))
 - Die Icons entsprechen denen der [evcc](https://github.com/evcc-io/evcc)-Weboberfläche; dieses Projekt ist nicht offiziell mit evcc verbunden.
+
+## Experimental Waveshare build
+
+The `waveshare_p4_86` PlatformIO environment targets the Waveshare
+ESP32-P4-86-Panel-ETH-2RO with a **720 × 720 JD9365DA (8904ANT) LCD** and
+**pre-v3 ESP32-P4 silicon**. It uses the ESP32-C6 for Wi-Fi. The Guition
+`panel` environment remains the default and is the target of the web installer.
+
+```sh
+pio run -e waveshare_p4_86
+pio run -e waveshare_p4_86 -t upload --upload-port <serial-port>
+```
+
+Use the board's USB-to-UART connector and the commands above for both the
+first install and subsequent updates. Before switching from a different
+firmware, back up the existing firmware and configuration because this
+build uses its own flash layout. On first boot the setup portal starts in
+English and asks for Wi-Fi and the address of the evcc server.
+
+The project web installer and automatic/manual checks for published updates
+are available for the Guition target. Waveshare firmware updates use USB. The Waveshare build disables ArduinoOTA,
+and its settings page shows the installed version and links to these USB instructions.
+
+The JD9365DA register table comes from the
+[Waveshare board support package](https://github.com/waveshareteam/waveshare_boards/blob/9be477dc7edf81b4b61b0163470214da857ef481/boards/esp32_p4_wifi6_touch_lcd_4b/jd9365_720_720_init.h)
+and retains its Apache-2.0 license in `LICENSES/Apache-2.0.txt`.

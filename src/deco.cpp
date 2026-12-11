@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "board.h"
 #include "deco_assets.h"
 #include "icons.h"
 // Für den eigenen Bild-Decoder (Aufbau von lv_image_decoder_dsc_t)
@@ -15,7 +16,8 @@
 
 namespace {
 
-constexpr int W = 480, H = 480;
+constexpr int W = LCD_WIDTH, H = LCD_HEIGHT;
+constexpr int LIGHTS_X = (W - 480) / 2;  // Die Lichtergrafik ist 480 Pixel breit.
 constexpr uint32_t TICK_MS = 40;  // 25 Bilder je Sekunde
 constexpr float TAU = 6.2831853f;
 // LVGL merkt sich je Bild 32 neu zu zeichnende Bereiche, darüber zeichnet es den ganzen Bildschirm.
@@ -379,12 +381,14 @@ void onFrontDraw(lv_event_t* e) {
   const lv_color_t dim = night ? rgb(20, 22, 50) : rgb(120, 120, 130);
   const float glow = night ? 0.55f : 0.3f;
   for (int i = 0; i < DECO_BULBS; i++)
-    drawSprite(layer, deco_glow, deco_bulb_glow[i].x, deco_bulb_glow[i].y, palette[i % 4], opaOf(glow * bulbK[i]));
-  drawSprite(layer, deco_wire, 0, 0, night ? rgb(99, 102, 138) : rgb(110, 111, 124), opaOf(0.9f));
+    drawSprite(layer, deco_glow, LIGHTS_X + deco_bulb_glow[i].x, deco_bulb_glow[i].y, palette[i % 4],
+               opaOf(glow * bulbK[i]));
+  drawSprite(layer, deco_wire, LIGHTS_X, 0, night ? rgb(99, 102, 138) : rgb(110, 111, 124), opaOf(0.9f));
   for (int i = 0; i < DECO_BULBS; i++) {
     const float k = bulbK[i];
-    drawSprite(layer, deco_bulb[i], 0, 0, lv_color_mix(palette[i % 4], dim, opaOf(0.35f + 0.65f * k)), LV_OPA_COVER);
-    drawSprite(layer, deco_shine[i], 0, 0, lv_color_white(), opaOf(0.55f * k));
+    drawSprite(layer, deco_bulb[i], LIGHTS_X, 0, lv_color_mix(palette[i % 4], dim, opaOf(0.35f + 0.65f * k)),
+               LV_OPA_COVER);
+    drawSprite(layer, deco_shine[i], LIGHTS_X, 0, lv_color_white(), opaOf(0.55f * k));
   }
 }
 

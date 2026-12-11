@@ -211,6 +211,8 @@ static void start(Job j) {
 
 void updater::begin() {
   // TLS braucht viel Stack; Kern 0 wie das evcc-Polling, damit die Oberfläche flüssig bleibt
+  // The published update manifest currently offers only Guition ESP32-S3 images.
+  if (!usesProjectFeed) return;
   loadAttempts();
   createTask();
   log_i("Firmware %s", FW_VERSION);
@@ -220,6 +222,8 @@ updater::Event updater::loop(bool idle) {
   // Neue Firmware läuft stabil → behalten (sonst stellt der Bootloader beim nächsten Neustart die alte wieder her)
   // Ohne WLAN käme kein weiteres Update mehr an – dann lieber beim nächsten Neustart zurück zur alten.
   if (millis() > UPDATE_CONFIRM_MS && WiFi.status() == WL_CONNECTED) confirm();
+
+  if (!usesProjectFeed) return Event::None;
 
   if (installFinished) {
     installFinished = false;
@@ -282,6 +286,7 @@ const char* updater::availableVersion() { return available; }
 
 String updater::status() {
   String s = "Firmware " FW_VERSION "\n";
+  if (!usesProjectFeed) return s + "Waveshare firmware: install the waveshare_p4_86 build over USB with PlatformIO.\n";
   s += "Automatische Updates: ";
   s += settings::get().autoUpdate ? "an\n" : "aus\n";
   s += "Letzte Prüfung: ";
