@@ -222,7 +222,12 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   antippen lässt (Fahrzeug wechseln, Ladelimit, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
   aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, saisonale Deko, Helligkeit und Bildschirm-Timeout
   wirken sofort.
-  Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Name im Heimnetz oder am Schalter „Dimmen mit langsamer
+  Unter „System“ lässt sich die Zeitzone für die Displayuhr und das tägliche Einschalt-Zeitfenster ändern.
+  Die Auswahl verwendet die [IANA-Liste zonenow.tab](https://data.iana.org/time-zones/tzdb/zonenow.tab)
+  plus `Etc/UTC` und die Standardzone `Europe/Berlin`. Gespeicherte Zeitzonen bleiben auch dann verfügbar,
+  wenn sie nicht in der Liste stehen. Ladepläne bleiben in evcc.
+  Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Zeitzone, Name im Heimnetz
+  oder am Schalter „Dimmen mit langsamer
   Taktung" starten das Display neu – der Knopf heißt dann „Speichern und neu starten". Oben steht, ob das Display
   evcc erreicht. Das WLAN bleibt unverändert.
 - **Bildschirm bleibt beim Dimmen dunkel oder flackert:** Schalter „Dimmen mit langsamer Taktung" unter „Bildschirm"
@@ -246,6 +251,14 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   das Portal `evcc-Garage` startet erneut. Antippen des Hinweises bricht ab.
 - Nach einem Stromausfall wartet das Display auf den Router und startet nach 5 Minuten ohne WLAN selbst neu.
 - Weitere Fragen zu Verbindung, Anzeige und Updates beantwortet die [Hilfe](https://tobymarks.github.io/evcc-garage-display/hilfe.html#fragen).
+
+### Zeitzonendaten aktualisieren
+
+Die Firmware enthält IANA-Zeitzonenregeln für 2023 bis Ende 2100. Die eingecheckte Tabelle wurde
+mit [tzdata2026f.tar.gz](https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz)
+(SHA-256 `01b4a91cec5167ed48c11e8ab78f2048cead78ce94b0cafcad0ae8c5a3044d3d`)
+und `zic (tzcode) 2022g` erzeugt. Nach dem Prüfen der Prüfsumme und Entpacken des Archivs
+erzeugt `python3 tools/gen_timezones.py /pfad/zu/tzdata` die Datei `src/timezone_data.inc`.
 
 ## Diagnose
 

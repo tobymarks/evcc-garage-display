@@ -5,6 +5,7 @@
 #include "config.h"
 #include "pv_scaling.h"
 #include "screen_schedule.h"
+#include "timezones.h"
 
 // Ladepunktnummern liegen in 1…99. 0 folgt dem ersten Eintrag der Ladepunktliste.
 constexpr uint8_t START_SOLAR = 100;
@@ -40,6 +41,7 @@ struct Settings {
   uint8_t solarPosition;     // Anzahl Ladepunkte vor der Solarseite, SOLAR_LAST = immer am Ende
   uint32_t backlightHz;      // Taktung der Hintergrundbeleuchtung ab dem Start: Schalter „Dimmen mit langsamer Taktung“ oder /backlight?hz=…&save=1 (#21)
   uint8_t language;          // Sprache der Oberfläche, siehe Lang in lang.h; ein Wechsel wirkt nach dem Neustart
+  const timezones::Zone* timeZone;  // Zeitzone für die Anzeige lokaler Uhrzeiten
   String hostname;           // Name im Heimnetz: <name>.local, Geräteliste des Routers, OTA (#47)
   String password;           // schützt Weboberfläche und OTA (Benutzer "admin"); leer = offen
 };

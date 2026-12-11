@@ -23,9 +23,10 @@ struct Window {
     return inside ? Mode::Inside : Mode::Outside;
   }
 
-  Mode modeAt(time_t now, bool clockValid) const {
+  Mode modeAt(time_t now, bool clockValid,
+              struct tm* (*toLocal)(const time_t*, struct tm*) = localtime_r) const {
     struct tm local;
-    if (!enabled || !clockValid || !localtime_r(&now, &local)) return Mode::Legacy;
+    if (!enabled || !clockValid || !toLocal(&now, &local)) return Mode::Legacy;
     return mode(local.tm_hour * 60 + local.tm_min);
   }
 
