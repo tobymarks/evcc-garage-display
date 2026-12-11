@@ -163,6 +163,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   }
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
   s.autoUpdate = value("autoupd").toInt() != 0;
+  const String chargeAwake = value("chargeawake");
+  if (!chargeAwake.isEmpty()) s.keepScreenOnWhileCharging = chargeAwake.toInt() != 0;
   // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
   const String boost = value("boost");
   if (!boost.isEmpty()) s.boostButton = boost.toInt() != 0;
@@ -257,7 +259,7 @@ static void setupPortal() {
   pLon = new WiFiManagerParameter("lon", tr("Längengrad (für Tag/Nacht)"), lon, 11);
   pRotate = new WiFiManagerParameter("rot", tr("Drehung: 0–3 (je 90° im Uhrzeigersinn)"), rot, 1);
   pTheme = new WiFiManagerParameter("theme", tr("Design: 0 = automatisch (Sonnenstand), 1 = immer hell, 2 = immer dunkel"), theme, 1);
-  pTimeout = new WiFiManagerParameter("timeout", tr("Bildschirm aus nach Minuten ohne Ladung und Bedienung (0 = immer an)"), timeout, 3);
+  pTimeout = new WiFiManagerParameter("timeout", tr("Bildschirm-Timeout in Minuten (0 = immer an)"), timeout, 3);
   pAutoUpdate = new WiFiManagerParameter("autoupd", tr("Automatische Updates: 1 = an, 0 = aus"), autoUpdate, 1);
   pName = new WiFiManagerParameter(
       "name", tr("Name im Heimnetz (a–z, 0–9, -). Bei mehreren Displays je einen eigenen, z. B. evcc-kueche"),
@@ -778,7 +780,8 @@ static void updateBacklight() {
   const time_t wallTime = s.screenWindow.enabled && timeStarted ? time(nullptr) : 0;
   const auto mode = s.screenWindow.modeAt(wallTime, timeValid(wallTime));
   // Nur echte Berührung und /wake zählen im Zeitplan. Ohne ihn bleibt das Portal sichtbar.
-  const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, anyCharging(), deliberateWake) ||
+  const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, anyCharging(), deliberateWake,
+                                         s.keepScreenOnWhileCharging) ||
                       (mode == screen::Mode::Legacy && portalActive);
   display::setSleeping(!keepOn);
 
@@ -1478,7 +1481,7 @@ static void handleSettings() {
                     ? fmt(tr(" Eingestellt sind %lu Hz."), (unsigned long)s.backlightHz)
                     : String()))
                   .c_str());
-  h += field("timeout", tr("Bildschirm ausschalten"), tr("Solange kein Auto lädt und niemand das Display bedient.")) +
+  h += field("timeout", tr("Bildschirm ausschalten"), tr("Nach dieser Zeit ohne Bedienung oder Änderung am Ladepunkt.")) +
        "<select id=\"timeout\" name=\"timeout\">";
   bool listed = false;
   for (int minutes : {0, 1, 2, 5, 10, 15, 30, 60, 120, 240}) {
@@ -1489,6 +1492,8 @@ static void handleSettings() {
     h += option(minutes, s.screenTimeoutMin, timeoutLabel(minutes).c_str());
   }
   h += "</select>";
+  h += toggle("chargeawake", s.keepScreenOnWhileCharging, tr("Bildschirm beim Laden eingeschaltet lassen"),
+              tr("Wenn ausgeschaltet, gilt die Abschaltzeit auch beim Laden. Das tägliche Einschalt-Zeitfenster hat Vorrang."));
   h += toggle("screenwin", s.screenWindow.enabled, tr("Tägliches Einschalt-Zeitfenster"),
               tr("Im Zeitfenster bleibt der Bildschirm an. Außerhalb wecken Antippen oder /wake ihn für höchstens "
                  "5 Minuten, bei „Nie“ für 1 Minute. Ohne gültige Uhrzeit bleibt das Verhalten unverändert."));

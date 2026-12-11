@@ -23,6 +23,7 @@ struct Settings {
   uint16_t decoYear;  // Jahr, in dem die Frage nach der Weihnachtsdeko erledigt ist (beantwortet oder zu oft übergangen)
   uint16_t decoOffYear;  // am Display mit „Ausschalten“ beantwortet: seasonDeco ist nur bis zum Ende dieser Weihnachtszeit aus; 0 = nein
   uint8_t screenTimeoutMin;  // 0 = Bildschirm immer an
+  bool keepScreenOnWhileCharging;
   screen::Window screenWindow;
   bool autoUpdate;           // neue Firmware selbst installieren
   bool boostButton;          // Akku-Anzeige oben schaltet im Modus Smart Battery Boost
