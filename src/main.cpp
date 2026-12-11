@@ -58,7 +58,7 @@ static EvccState states[MAX_LOADPOINTS];
 static uint8_t current = 0;  // angezeigter Ladepunkt (Position in den Einstellungen)
 static EvccVehicles vehicles;  // in evcc angelegte Fahrzeuge
 static EvccSolar solar;          // Stundenwerte und Anlagen für die Solarseite
-static bool solarShown = false;  // Solarseite statt eines Ladepunkts
+static SolarView solarShown = SolarView::None;
 // Ist die Solarseite die Startseite, kehrt das Display so lange nach der letzten Berührung zu ihr zurück
 static constexpr uint32_t SOLAR_RETURN_MS = 120000;
 // Angefragte Änderung (Modus, Boost, Fahrzeug), bis evcc sie bestätigt
@@ -97,6 +97,7 @@ static uint32_t previewUntil = 0;
 static bool previewLimit = false;  // Ladelimit in der Vorschau zeigen, auch wenn es ausgeschaltet ist
 static bool previewBoost = false;  // Boost-Knopf in der Vorschau zeigen, auch wenn er ausgeschaltet ist
 static bool previewSolar = false;  // Vorschau der Solarseite …
+static SolarView previewSolarView = SolarView::Primary;
 static bool previewLive = false;   // … mit den echten Daten statt eines Beispielzustands (?s=pvlive)
 static EvccSolar previewSolarData;
 static int8_t previewHour = -1;
@@ -186,15 +187,17 @@ static bool applySettings(std::function<String(const char*)> value) {
   const String vehicleSwitch = value("vehsw");
   if (!vehicleSwitch.isEmpty()) s.vehicleSwitch = vehicleSwitch.toInt() != 0;
   const String solarPage = value("solar");
-  if (!solarPage.isEmpty()) s.solarPage = solarPage.toInt() != 0;
+  if (!solarPage.isEmpty()) s.solarViews.enabled = solarPage.toInt() != 0;
+  const String secondSolarPage = value("solar2");
+  if (!secondSolarPage.isEmpty()) s.solarViews.secondEnabled = secondSolarPage.toInt() != 0;
   const String startPage = value("startpage"), solarPosition = value("solarpos");
-  if (startPage.length()) s.startPage = constrain(startPage.toInt(), 0, START_SOLAR);
-  if (solarPosition.length()) s.solarPosition = constrain(solarPosition.toInt(), 0, SOLAR_LAST);
+  if (startPage.length()) s.solarViews.startPage = constrain(startPage.toInt(), 0, START_SOLAR);
+  if (solarPosition.length()) s.solarViews.position = constrain(solarPosition.toInt(), 0, SOLAR_LAST);
   // Ein noch geöffnetes Formular der alten Firmware hat nur diesen einen Schalter.
   const String legacyFirst = value("solar1st");
   if (legacyFirst.length() && !startPage.length() && !solarPosition.length()) {
-    s.startPage = legacyFirst.toInt() ? START_SOLAR : 0;
-    s.solarPosition = legacyFirst.toInt() ? 0 : SOLAR_LAST;
+    s.solarViews.startPage = legacyFirst.toInt() ? START_SOLAR : 0;
+    s.solarViews.position = legacyFirst.toInt() ? 0 : SOLAR_LAST;
   }
   // Sprache: im Formular die Nummer, im WLAN-Portal das Kürzel ("de", "en")
   String language = value("lang");
@@ -315,7 +318,7 @@ static void onModeSelected(ChargeMode mode) {
   const bool changingMode = pending(Command::Mode, current).active;
   const EvccState& state = states[current];
   if (mode == ChargeMode::Off &&
-      (solarShown || changingMode || WiFi.status() != WL_CONNECTED || !state.valid || !state.updatedMs ||
+      (solarShown != SolarView::None || changingMode || WiFi.status() != WL_CONNECTED || !state.valid || !state.updatedMs ||
        millis() - state.updatedMs > STALE_AFTER_MS || state.mode == ChargeMode::None))
     return;
   const ChargeMode shown = changingMode ? modeTarget[current] : state.mode;
@@ -376,7 +379,7 @@ static void onLimitSelected(bool energy, float value) {
 static void onCo2Selected(double before, int value) {
   lastActivity = millis();
   const EvccState& st = states[current];
-  if (previewActive() || solarShown || !st.valid || !st.co2Limit.supported ||
+  if (previewActive() || solarShown != SolarView::None || !st.valid || !st.co2Limit.supported ||
       millis() - st.updatedMs > STALE_AFTER_MS || pending(Command::Mode, current).active ||
       pending(Command::Co2, current).active || st.co2Limit.value != before || before == value)
     return;
@@ -385,53 +388,48 @@ static void onCo2Selected(double before, int value) {
 }
 
 static void showLoadpoint(uint8_t index) {
-  if (index >= evcc::count() || (index == current && !solarShown)) return;
+  if (index >= evcc::count() || (index == current && solarShown == SolarView::None)) return;
   current = index;
-  solarShown = false;
+  solarShown = SolarView::None;
   flashMsg = nullptr;  // Fehlermeldungen gehören zum vorher gezeigten Ladepunkt
   dirty = true;
 }
 
 static bool startsOnSolar() {
-  const Settings& s = settings::get();
-  return s.solarPage && s.startPage == START_SOLAR;
+  return settings::get().solarViews.homeSolarView() != SolarView::None;
 }
 
 static void showStartPage() {
   const Settings& s = settings::get();
   uint8_t index = 0;  // auch wenn der gespeicherte Ladepunkt aus der Liste entfernt wurde
   for (uint8_t i = 0; i < s.loadpointCount; ++i)
-    if (s.loadpoints[i] == s.startPage) index = i;
-  const bool solar = startsOnSolar();
-  if (solarShown == solar && (solar || current == index)) return;
+    if (s.loadpoints[i] == s.solarViews.startPage) index = i;
+  const SolarView solar = s.solarViews.homeSolarView();
+  if (solarShown == solar && (solar != SolarView::None || current == index)) return;
   solarShown = solar;
   current = index;
   flashMsg = nullptr;
   dirty = true;
 }
 
-static int solarPosition() {
-  return min(settings::get().solarPosition, evcc::count());
+static PageOrder pageOrder(SolarView preview = SolarView::None) {
+  const SolarSettings& s = settings::get().solarViews;
+  return PageOrder(evcc::count(), s.position, s.enabled || preview != SolarView::None,
+                   (s.enabled && s.secondEnabled) || preview == SolarView::Secondary);
 }
 
-static int pagePosition(bool solar) {
-  const int pos = solarPosition();
-  return solar ? pos : current + (settings::get().solarPage && current >= pos);
+static void showSolar(SolarView view) {
+  solarShown = view;
+  flashMsg = nullptr;
+  dirty = true;
 }
 
 static void onSwipe(int delta) {
   lastActivity = millis();
-  const bool withSolar = settings::get().solarPage;
-  const int pos = solarPosition();
-  const int next = pagePosition(solarShown) + delta;
-  if (next < 0 || next >= evcc::count() + withSolar) return;
-  if (withSolar && next == pos) {
-    solarShown = true;
-    flashMsg = nullptr;
-    dirty = true;
-  } else {
-    showLoadpoint(next - (withSolar && next > pos));
-  }
+  DisplayPage page;
+  if (!pageOrder().swipe(current, solarShown, delta, page)) return;
+  if (page.solar != SolarView::None) showSolar(page.solar);
+  else showLoadpoint(page.loadpoint);
 }
 
 static bool anyCharging() {
@@ -584,10 +582,14 @@ static void updateState() {
   static char lastClock[6] = "";
 
   if (evcc::latest(states, vehicles, solar)) dirty = true;
-  if (solarShown && !settings::get().solarPage) showStartPage();
+  const PageOrder order = pageOrder();
+  if (!order.contains(solarShown)) {
+    if (order.contains(SolarView::Primary)) showSolar(SolarView::Primary);
+    else showStartPage();
+  }
   // Bleibt der Bildschirm wegen einer Ladung an, gilt für die Solar-Startseite
   // ebenfalls der eingestellte Timeout (#53).
-  if (startsOnSolar() && !solarShown) {
+  if (startsOnSolar() && solarShown == SolarView::None) {
     const uint32_t timeoutMs = settings::get().screenTimeoutMin * 60000UL;
     if (timeoutMs && millis() - lastActivity > max(timeoutMs, SOLAR_RETURN_MS)) showStartPage();
   }
@@ -667,9 +669,9 @@ static void updateState() {
       lastActivity = millis();
     }
   }
-  // Nicht wegspringen, solange jemand das Display bedient – und nicht von der Solarseite, wenn sie
-  // die Startseite ist (das Display soll dann den Überblick zeigen, nicht das Auto)
-  if (jumpTo >= 0 && !inUse && !(solarShown && startsOnSolar())) showLoadpoint(jumpTo);
+  // Nicht wegspringen während der Bedienung, von der Solar-Startseite oder von der zweiten Solaransicht.
+  if (jumpTo >= 0 && !inUse && solarShown != SolarView::Secondary &&
+      !(solarShown == SolarView::Primary && startsOnSolar())) showLoadpoint(jumpTo);
   if (flashMsg && (int32_t)(millis() - flashUntil) > 0) {
     flashMsg = nullptr;
     dirty = true;
@@ -709,12 +711,14 @@ static void updateState() {
     v.state = example ? previewState : state;
     v.wifiConnected = example || wifi;
     v.stale = example ? previewStale : stale;
-    v.solar = preview ? previewSolar : solarShown;
+    const SolarView shown = preview ? (previewSolar ? previewSolarView : SolarView::None) : solarShown;
+    v.solar = shown != SolarView::None;
     v.readOnly = preview;
     v.solarData = example && previewSolar ? previewSolarData : solar;
     {
       const Settings& st = settings::get();
-      const uint8_t saved[5] = {st.solarBig, st.solarMid, st.solarTile[0], st.solarTile[1], st.solarTile[2]};
+      const SolarLayout& layout = st.solarViews.layout(shown);
+      const uint8_t saved[5] = {layout.big, layout.mid, layout.tile[0], layout.tile[1], layout.tile[2]};
       uint8_t cfg[5];
       for (int i = 0; i < 5; i++) cfg[i] = preview && previewSolarCfg[i] >= 0 ? previewSolarCfg[i] : saved[i];
       v.solarBig = cfg[0];
@@ -734,8 +738,9 @@ static void updateState() {
     v.co2Button = !preview;
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
-    v.page = pagePosition(v.solar);
-    v.pageCount = evcc::count() + (settings::get().solarPage || v.solar ? 1 : 0);
+    const PageOrder order = pageOrder(preview ? shown : SolarView::None);
+    v.page = order.index(current, shown);
+    v.pageCount = order.count();
     v.flash = flashMsg;
     strlcpy(v.clock, clock, sizeof(v.clock));
     if (example && previewSolar) {
@@ -789,7 +794,7 @@ static void updateBacklight() {
     display::setBrightness(brightness);
     // Nur eine ausdrücklich gewählte Startseite löst den Rücksprung aus. In der
     // Standardeinstellung bleibt die vor dem Einschlafen sichtbare Seite erhalten.
-    const uint8_t home = settings::get().startPage;
+    const uint8_t home = settings::get().solarViews.startPage;
     if (brightness == 0 && (startsOnSolar() || (home > 0 && home < START_SOLAR))) showStartPage();
   }
   ui::setAwake(keepOn || brightness > 0);  // dunkel bewegt sich auch keine Deko
@@ -806,6 +811,7 @@ static void handlePreview() {
   // Solarseite: Beispielzustände "pv…" oder mit ?s=pvlive die echten Daten – auch wenn sie ausgeschaltet ist
   previewLive = name == "pvlive";
   previewSolar = previewLive || preview::solarScene(name.c_str(), p, previewSolarData, previewHour);
+  previewSolarView = web.arg("view") == "2" ? SolarView::Secondary : SolarView::Primary;
   if (previewSolar) previewStale = false;
   if (!previewSolar && !preview::scene(name.c_str(), p, previewStale)) {
     endPreview();
@@ -1060,8 +1066,9 @@ static String diagDetails() {
   snprintf(buf, sizeof(buf),
            "Battery Boost %s, Fahrzeugwechsel %s, Ladelimit %s, Solarseite %s (Bausteine %u/%u/%u-%u-%u, Position %d), "
            "Passwort gesetzt %s, Standort gesetzt %s, Sprache %s, eigener Name im Heimnetz %s\n",
-           yesNo(st.boostButton), yesNo(st.vehicleSwitch), yesNo(st.chargeLimit), yesNo(st.solarPage),
-           st.solarBig, st.solarMid, st.solarTile[0], st.solarTile[1], st.solarTile[2], solarPosition() + 1,
+           yesNo(st.boostButton), yesNo(st.vehicleSwitch), yesNo(st.chargeLimit), yesNo(st.solarViews.enabled),
+           st.solarViews.primary.big, st.solarViews.primary.mid, st.solarViews.primary.tile[0],
+           st.solarViews.primary.tile[1], st.solarViews.primary.tile[2], pageOrder().solarPosition() + 1,
            yesNo(!st.password.isEmpty()), yesNo(st.latitude != 0 || st.longitude != 0), lang::code(),
            yesNo(st.hostname != HOSTNAME));
   s += buf;
@@ -1114,7 +1121,7 @@ static String diagDetails() {
              h.solarToday / 1000.0f, h.solarTomorrow / 1000.0f, scale);
     s += buf;
   }
-  if (st.solarPage) {
+  if (st.solarViews.enabled) {
     snprintf(buf, sizeof(buf), "Solarseite: Stundenwerte %s, heute erzeugt %.1f kWh, Prognose für den ganzen Tag %.1f kWh\n",
              solar.valid ? "vorhanden" : "fehlen", solar.today, solar.forecastToday);
     s += buf;
@@ -1279,8 +1286,10 @@ function pageChoices(homeValue,posValue){
 }
 const snap=()=>new URLSearchParams(new FormData(f)).toString();sync();const s0=snap(),f0=new FormData(f);let sub=0;
 const ts=$('#tosolar');
+const ts2=$('#tosolar2');
 const upd=()=>{sync();const fd=new FormData(f);dn.hidden=snap()==s0;
 ts.textContent=dn.hidden?'{{Solarseite einrichten}}':'{{Speichern und Solarseite einrichten}}';
+ts2.textContent=dn.hidden?'{{Zweite Solarseite einrichten}}':'{{Speichern und zweite Solarseite einrichten}}';
 bt.textContent=['host','port','lp','rot','pw','pwclear','slowbl','lang','name'].some(k=>(fd.get(k)||'')!=(f0.get(k)||''))
 ?'{{Speichern und neu starten}}':'{{Speichern}}'};
 f.addEventListener('input',upd);f.addEventListener('change',upd);
@@ -1288,8 +1297,9 @@ lp.addEventListener('change',()=>pageChoices(home.value,pos.value));
 $('#undo').onclick=e=>{e.preventDefault();f.reset();pageChoices(f0.get('startpage'),originalPos);$('#pw').type='password';upd()};
 $('#pwshow').onchange=e=>{$('#pw').type=e.target.checked?'text':'password'};
 f.onsubmit=()=>{sub=1};
-ts.onclick=e=>{if(dn.hidden)return;e.preventDefault();const n=document.createElement('input');
-n.type='hidden';n.name='next';n.value='solar';f.append(n);if(f.reportValidity()){sub=1;f.submit()}else n.remove()};
+const goSolar=dest=>e=>{if(dn.hidden)return;e.preventDefault();const n=document.createElement('input');
+n.type='hidden';n.name='next';n.value=dest;f.append(n);if(f.reportValidity()){sub=1;f.submit()}else n.remove()};
+ts.onclick=goSolar('solar');ts2.onclick=goSolar('solar2');
 addEventListener('beforeunload',e=>{if(!dn.hidden&&!sub){e.preventDefault();e.returnValue=''}});
 if(location.search.includes('saved'))history.replaceState(null,'','/settings')}</script>)JS";
 
@@ -1349,21 +1359,23 @@ static void handleSettings() {
     settings::get().screenWindow = screenWindow;
     updater::confirm();  // wer hier speichert, erreicht das Display – die Firmware läuft also
     // „Solarseite einrichten“ mit offenen Änderungen: erst speichern, dann weiter zur Seite
-    const bool toSolar = web.arg("next") == "solar";
+    const String requested = web.arg("next");
+    const bool toSolar = requested == "solar" || requested == "solar2";
+    const char* nextPage = toSolar ? (requested == "solar2" ? "/solar2" : "/solar") : "/settings";
     const String oldHostname = settings::get().hostname;
-    const uint8_t oldStart = settings::get().startPage;
+    const uint8_t oldStart = settings::get().solarViews.startPage;
     const bool wasSolarHome = startsOnSolar();
     if (!applySettings([](const char* key) { return web.arg(key); })) {
       // Wirkt sofort: neu zeichnen und zurück zur Seite, die dann die neue Anzeige lädt
       lastActivity = millis();
-      if (oldStart != settings::get().startPage || wasSolarHome != startsOnSolar()) showStartPage();
+      if (oldStart != settings::get().solarViews.startPage || wasSolarHome != startsOnSolar()) showStartPage();
       dirty = true;
-      web.sendHeader("Location", toSolar ? "/solar?saved=2" : "/settings?saved=1");
+      web.sendHeader("Location", String(nextPage) + (toSolar ? "?saved=2" : "?saved=1"));
       web.send(303);
       return;
     }
     restartAt = millis() + 2000;  // Antwortseite noch ausliefern, dann neu starten
-    String next = toSolar ? "/solar" : "/settings";
+    String next = nextPage;
     String note = tr("Gespeichert. Das Display startet neu, die Seite lädt in einigen Sekunden wieder.");
     // Neuer Name: Wer die Seite über den alten .local-Namen aufgerufen hat, landet sonst im Leeren
     const String& hostname = settings::get().hostname;
@@ -1443,27 +1455,30 @@ static void handleSettings() {
   h += "</details>";
 
   h += String("<h2>") + tr("Solarseite") + "</h2>";
-  h += toggle("solar", s.solarPage, tr("Solarseite anzeigen"),
+  h += toggle("solar", s.solarViews.enabled, tr("Solarseite anzeigen"),
               tr("Eigene Seite mit Erzeugung, Tagesverlauf und Prognose, erreichbar durch Wischen. Den Tagesverlauf "
                  "liefert evcc ab Version 0.319."));
   h += "<fieldset id=\"solarsub\">";
   h += String("<label>") + tr("Inhalt") + "<small>" + tr("Große Zahl, Diagramm und Kacheln selbst auswählen.") +
        "</small></label><a class=\"plain\" href=\"/solar\" id=\"tosolar\">" + tr("Solarseite einrichten") + "</a>";
   h += field("solarpos", tr("Position der Solarseite")) + "<select id=\"solarpos\" name=\"solarpos\">" +
-       option(SOLAR_LAST, s.solarPosition, tr("Nach allen Ladepunkten"));
+       option(SOLAR_LAST, s.solarViews.position, tr("Nach allen Ladepunkten"));
   for (uint8_t i = 0; i < s.loadpointCount; i++)
-    h += option(i, s.solarPosition, fmt(tr("Vor Ladepunkt %u"), (unsigned)s.loadpoints[i]).c_str());
+    h += option(i, s.solarViews.position, fmt(tr("Vor Ladepunkt %u"), (unsigned)s.loadpoints[i]).c_str());
   h += "</select>";
+  h += toggle("solar2", s.solarViews.secondEnabled, tr("Zweite Solarseite anzeigen"),
+              tr("Beim Wischen direkt nach der ersten Solarseite. Beide Seiten nutzen dieselbe PV-Nennleistung (kWp)."));
+  h += String("<p><a class=\"plain\" href=\"/solar2\" id=\"tosolar2\">") + tr("Zweite Solarseite einrichten") + "</a></p>";
   h += "</fieldset>";
 
   h += String("<h2>") + tr("Bildschirm") + "</h2>";
   h += field("startpage", tr("Startseite"),
              tr("Mit einem festen Ladepunkt oder der Solarseite kehrt das Display beim Ausschalten dorthin zurück. "
                 "Bei „Erster Ladepunkt der Liste“ bleibt beim Aufwecken die letzte Seite stehen.")) +
-       "<select id=\"startpage\" name=\"startpage\">" + option(0, s.startPage, tr("Erster Ladepunkt der Liste")) +
-       option(START_SOLAR, s.startPage, tr("Solarseite"));
+       "<select id=\"startpage\" name=\"startpage\">" + option(0, s.solarViews.startPage, tr("Erster Ladepunkt der Liste")) +
+       option(START_SOLAR, s.solarViews.startPage, tr("Solarseite"));
   for (uint8_t i = 0; i < s.loadpointCount; i++)
-    h += option(s.loadpoints[i], s.startPage, fmt(tr("Ladepunkt %u"), (unsigned)s.loadpoints[i]).c_str());
+    h += option(s.loadpoints[i], s.solarViews.startPage, fmt(tr("Ladepunkt %u"), (unsigned)s.loadpoints[i]).c_str());
   h += "</select><figure><img id=\"shot\" alt=\"" + String(tr("Aktuelle Anzeige des Displays")) +
        "\" width=\"480\" height=\"480\" hidden><button type=\"button\" class=\"plain\" id=\"load\">" +
        tr("Aktuelle Anzeige laden") + "</button></figure>";
@@ -1654,7 +1669,7 @@ button.plain{flex:none;background:none;border:1px solid #8888;color:inherit;font
 <p class="note" id="leave" hidden>{{Die Änderungen an der Solarseite sind noch nicht gespeichert.}}
 <span class="act" style="margin-top:.6rem"><button type="button" id="lsave">{{Speichern und zurück}}</button>
 <button type="button" class="plain" id="ldrop">{{Verwerfen und zurück}}</button></span></p>
-<h1>{{Solarseite einrichten}}</h1>
+<h1 id="editorTitle">{{Solarseite einrichten}}</h1>
 <p class="lead">{{Im Bild einen Bereich antippen und auswählen, was dort stehen soll.}}</p>
 <p class="note" id="saved" hidden>{{Gespeichert – die Solarseite sieht am Display jetzt so aus.}}</p>
 <p class="note" id="off" hidden>{{Die Solarseite ist ausgeschaltet. Einschalten lässt sie sich in den <a href="/settings">Einstellungen</a> unter „Solarseite“.}}</p>
@@ -1663,7 +1678,7 @@ button.plain{flex:none;background:none;border:1px solid #8888;color:inherit;font
 <div class="hd"><span>Solar</span><span class="r" id="clock"></span></div>
 <div class="bd"><button type="button" class="area big" data-slot="big" id="aBig"></button>
 <button type="button" class="area mid" data-slot="mid" id="aMid"></button><div class="tiles" id="aTiles"></div></div>
-<div class="dots"><i></i><i class="on"></i></div></div><img id="shot" alt="{{Echtes Bild vom Display}}" hidden></div>
+<div class="dots" id="dots"></div></div><img id="shot" alt="{{Echtes Bild vom Display}}" hidden></div>
 <p class="cap" id="cap"></p><p class="cen"><button type="button" class="plain" id="real">{{Echtes Bild vom Display laden}}</button></p></div>
 <div><div id="slots"></div>)HTML";
 
@@ -1709,7 +1724,8 @@ const TILE=[{n:'{{Heute erzeugt}}',l:'{{HEUTE}}',w:kwh(V.today),need:'hist'},
 const TORD=[0,1,2,3,4,5,6,7,8,10,9];
 const SLOTS=[{id:'big',t:'{{Große Zahl}}',o:BIG},{id:'mid',t:'{{Diagramm}}',o:MID},{id:'t1',t:'{{Kachel links}}',o:TILE,ord:TORD},
 {id:'t2',t:'{{Kachel Mitte}}',o:TILE,ord:TORD},{id:'t3',t:'{{Kachel rechts}}',o:TILE,ord:TORD}];
-const DEF={big:0,mid:C.has.plants?3:1,t1:0,t2:1,t3:2},S0={big:C.big,mid:C.mid,t1:C.t[0],t2:C.t[1],t3:C.t[2]};
+const DEF=C.second?{big:2,mid:2,t1:4,t2:7,t3:8}:{big:0,mid:C.has.plants?3:1,t1:0,t2:1,t3:2};
+const S0={big:C.big,mid:C.mid,t1:C.t[0],t2:C.t[1],t3:C.t[2]};
 let st={...S0},cur='big',sub=0;
 const E=[0,0,.14,.52,.78,.93,.9,.2,0,0,0,0,0,0,0],F=[0,0,0,0,0,0,0,.6,.42,.2,.05,0,0,0,0];
 const ok=o=>!o.need||C.has[o.need];
@@ -1753,19 +1769,22 @@ addEventListener('beforeunload',e=>{if(!$('dirty').hidden&&!sub){e.preventDefaul
 // Das Display zeigt die Auswahl eine Minute lang mit den echten Daten, dann holt die Seite sein Bild
 $('real').onclick=async()=>{const b=$('real'),i=$('shot');b.disabled=true;b.textContent='{{Lädt …}}';
 const done=t=>{b.disabled=false;b.textContent=t};
-try{await fetch('/preview?s=pvlive&cfg='+[st.big,st.mid,st.t1,st.t2,st.t3].join(','));await new Promise(r=>setTimeout(r,1500));
+try{await fetch('/preview?s=pvlive'+(C.second?'&view=2':'')+'&cfg='+[st.big,st.mid,st.t1,st.t2,st.t3].join(','));await new Promise(r=>setTimeout(r,1500));
 i.onload=()=>{i.hidden=false;done('{{Echtes Bild neu laden}}')};i.onerror=()=>done('{{Erneut versuchen}}');i.src='/screenshot.bmp?'+Date.now()}
 catch(e){done('{{Erneut versuchen}}')}};
 $('clock').textContent=new Date().toLocaleTimeString('{{@locale}}',{hour:'2-digit',minute:'2-digit'});
 $('cap').textContent=C.v?'{{Vorschau mit den Werten von jetzt, Diagramm als Beispiel}}':'{{Vorschau mit Beispielwerten}}';
-$('saved').hidden=!C.saved;if(C.saved==2)$('saved').textContent='{{Einstellungen gespeichert.}}';$('off').hidden=C.on;if(C.saved)history.replaceState(null,'','/solar');
+if(C.second)$('editorTitle').textContent='{{Zweite Solarseite einrichten}}';
+$('dots').innerHTML=Array.from({length:C.pages},(_,i)=>i==C.page?'<i class="on"></i>':'<i></i>').join('');
+$('saved').hidden=!C.saved;if(C.saved==2)$('saved').textContent='{{Einstellungen gespeichert.}}';$('off').hidden=C.on;
+if(C.saved)history.replaceState(null,'',C.second?'/solar2':'/solar');
 new ResizeObserver(()=>{$('s480').style.transform='scale('+$('screen').clientWidth/480+')'}).observe($('screen'));
 list();draw()}
 </script></body></html>)HTML";
 
 static bool solarMetersEditable(const Settings& st) {
   const uint32_t updated = states[0].updatedMs;
-  return !restartAt && st.solarPage && updated && millis() - updated <= STALE_AFTER_MS && solar.plantCount >= 2 &&
+  return !restartAt && st.solarViews.enabled && updated && millis() - updated <= STALE_AFTER_MS && solar.plantCount >= 2 &&
          pv::uniqueMeters(solar.plantId, solar.plantCount, solar.plantTotal);
 }
 
@@ -1796,10 +1815,12 @@ static void addSolarPeakFields(String& h, const Settings& st) {
   h += "</section>";
 }
 
-static void handleSolarEditor() {
+static void handleSolarEditor(SolarView view) {
   Settings& st = settings::get();
+  const bool second = view == SolarView::Secondary;
+  SolarLayout& layout = st.solarViews.layout(view);
   if (web.method() == HTTP_POST) {
-    if (web.hasArg("pvpeaks")) {
+    if (!second && web.hasArg("pvpeaks")) {
       pv::Peaks submitted = {};
       pv::MeterId ids[MAX_PV_PLANTS] = {};
       size_t count = 0;
@@ -1831,15 +1852,16 @@ static void handleSolarEditor() {
       }
       memcpy(st.solarPeaks, submitted, sizeof(submitted));
     }
-    st.solarBig = constrain(web.arg("big").toInt(), 0L, (long)SOLAR_BIG_COUNT - 1);
-    st.solarMid = constrain(web.arg("mid").toInt(), 1L, (long)SOLAR_MID_COUNT - 1);
+    layout.big = constrain(web.arg("big").toInt(), 0L, (long)SOLAR_BIG_COUNT - 1);
+    layout.mid = constrain(web.arg("mid").toInt(), 1L, (long)SOLAR_MID_COUNT - 1);
     for (int i = 0; i < 3; i++)
-      st.solarTile[i] = constrain(web.arg(String("t") + (i + 1)).toInt(), 0L, (long)SOLAR_TILE_COUNT - 1);
+      layout.tile[i] = constrain(web.arg(String("t") + (i + 1)).toInt(), 0L, (long)SOLAR_TILE_COUNT - 1);
     settings::save();
     updater::confirm();  // wer hier speichert, erreicht das Display – die Firmware läuft also
     lastActivity = millis();
     dirty = true;
-    web.sendHeader("Location", web.arg("next") == "settings" ? "/settings?saved=1" : "/solar?saved=1");
+    const char* saved = second ? "/solar2?saved=1" : "/solar?saved=1";
+    web.sendHeader("Location", web.arg("next") == "settings" ? "/settings?saved=1" : saved);
     web.send(303);
     return;
   }
@@ -1847,9 +1869,9 @@ static void handleSolarEditor() {
   const EvccState& s = states[0];  // die Hausdaten stehen in jedem Ladepunkt
   const bool data = s.valid && s.pvPower >= 0;
   // "Wie früher" zeigt die Seite als das, was das Display daraus macht
-  uint8_t mid = st.solarMid;
+  uint8_t mid = layout.mid;
   if (mid == SOLAR_MID_AUTO)
-    mid = st.solarBig == SOLAR_BIG_SURPLUS ? SOLAR_MID_FLOW : solar.plantCount >= 2 ? SOLAR_MID_PLANTS : SOLAR_MID_CHART;
+    mid = layout.big == SOLAR_BIG_SURPLUS ? SOLAR_MID_FLOW : solar.plantCount >= 2 ? SOLAR_MID_PLANTS : SOLAR_MID_CHART;
   char values[200] = "null";
   if (data)
     snprintf(values, sizeof(values),
@@ -1858,19 +1880,29 @@ static void handleSolarEditor() {
              fmaxf(0.0f, s.pvPower), ui::surplusPower(s), fmaxf(0.0f, s.homePower), s.gridPower, s.batteryPower,
              fmaxf(0.0f, s.batterySoc), solar.today, fmaxf(0.0f, s.solarToday) / 1000.0f,
              fmaxf(0.0f, s.solarTomorrow) / 1000.0f, solar.forecastToday);
-  char json[420];
+  char json[464];
+  const PageOrder order = pageOrder(view);
+  const bool enabled = st.solarViews.enabled;
   // Ohne Daten von evcc ist unbekannt, was es liefert: dann bleibt alles wählbar. Verlauf und Anlagen
   // fragt das Display nur ab, solange die Solarseite eingeschaltet ist.
   snprintf(json, sizeof(json),
-           "{\"big\":%u,\"mid\":%u,\"t\":[%u,%u,%u],\"on\":%d,\"saved\":%d,\"has\":{\"bat\":%d,\"grid\":%d,\"plants\":%d,"
+           "{\"big\":%u,\"mid\":%u,\"t\":[%u,%u,%u],\"on\":%d,\"saved\":%d,\"second\":%d,\"page\":%d,\"pages\":%d,"
+           "\"has\":{\"bat\":%d,\"grid\":%d,\"plants\":%d,"
            "\"hist\":%d,\"fc\":%d},\"hideRest\":%d,\"v\":%s}",
-           st.solarBig, mid, st.solarTile[0], st.solarTile[1], st.solarTile[2], st.solarPage, (int)web.arg("saved").toInt(),
-           !data || s.batterySoc >= 0, !data || s.hasGrid, !data || !st.solarPage || solar.plantCount >= 2,
-           !data || !st.solarPage || solar.valid, !data || s.solarToday >= 0,
+           layout.big, mid, layout.tile[0], layout.tile[1], layout.tile[2], enabled && (!second || st.solarViews.secondEnabled),
+           (int)web.arg("saved").toInt(), second, order.index(0, view), order.count(),
+           !data || s.batterySoc >= 0, !data || s.hasGrid, !data || !enabled || solar.plantCount >= 2,
+           !data || !enabled || solar.valid, !data || s.solarToday >= 0,
            data && s.solarToday >= 0 && !s.showSolarRest(solar.valid), values);
   String h = page(SOLAR_EDITOR_HEAD);
   h.reserve(16384);
-  addSolarPeakFields(h, st);
+  if (second) {
+    h += "<p class=\"lead\">";
+    h += tr("Die PV-Nennleistung (kWp) wird in der ersten Solarseite eingestellt und gilt für beide Seiten.");
+    h += "</p>";
+  } else {
+    addSolarPeakFields(h, st);
+  }
   h += page(SOLAR_EDITOR_FORM_END);
   h += json;
   h += page(SOLAR_EDITOR_TAIL);
@@ -1895,7 +1927,8 @@ static void startWebServer() {
     web.send(302);
   });
   guarded("/settings", handleSettings);
-  guarded("/solar", handleSolarEditor);
+  guarded("/solar", [] { handleSolarEditor(SolarView::Primary); });
+  guarded("/solar2", [] { handleSolarEditor(SolarView::Secondary); });
   guarded("/screenshot.bmp", []() { display::sendScreenshot(web); });
   guarded("/preview", handlePreview);
   // Update-Status; ?check=1 prüft sofort, ?install=1 installiert eine gefundene neue Version sofort
