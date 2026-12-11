@@ -15,6 +15,9 @@
 #include <esp_ota_ops.h>
 #include <esp_rom_crc.h>
 #include <esp_rom_sys.h>
+#include <esp_random.h>
+#include <mbedtls/sha256.h>
+#include <nvs.h>
 #include <rom/rtc.h>
 #include <stdarg.h>
 #include <functional>
@@ -31,6 +34,7 @@
 #include "season.h"
 #include "settings.h"
 #include "sun.h"
+#include "touch_pin.h"
 #include "ui.h"
 #include "updater.h"
 
@@ -49,6 +53,9 @@ static WiFiManagerParameter* pName;
 static WebServer web(8080);  // Port 80 gehört dem Einstellungsportal
 
 static bool portalActive = false;
+static touchpin::Gate* touchLock;
+static portMUX_TYPE touchLeaseMux = portMUX_INITIALIZER_UNLOCKED;
+static touchpin::Lease touchLease{};
 static bool otaStarted = false;
 static bool timeStarted = false;
 static bool webStarted = false;
@@ -76,6 +83,7 @@ static float limitTarget[MAX_LOADPOINTS];
 static int co2Target[MAX_LOADPOINTS];
 static bool limitTargetEnergy[MAX_LOADPOINTS];  // Limit in kWh statt in Prozent
 static uint32_t vehicleSendAt[MAX_LOADPOINTS];  // erst abschicken, wenn nicht weitergetippt wird
+static uint32_t vehicleTouchSession[MAX_LOADPOINTS];
 static const char* flashMsg = nullptr;
 static uint32_t flashUntil = 0;
 static bool dirty = true;
@@ -221,7 +229,68 @@ static bool applySettings(std::function<String(const char*)> value) {
          s.language != oldLanguage || s.hostname != oldHostname;
 }
 
+// Eigener Speicherort: weder /settings noch das WLAN-Portal können die PIN ändern.
+static constexpr char PIN_NAMESPACE[] = "touchpin";
+static constexpr char PIN_KEY[] = "verifier1";
+
+static bool saveTouchPin(void*, const touchpin::Record* record) {
+  if (portalActive || wm.getConfigPortalActive()) return false;
+  nvs_handle_t nvs;
+  if (nvs_open(PIN_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) return false;
+  const esp_err_t changed = record ? nvs_set_blob(nvs, PIN_KEY, record, sizeof(*record)) : nvs_erase_key(nvs, PIN_KEY);
+  const bool committed = changed == ESP_OK && nvs_commit(nvs) == ESP_OK;
+  nvs_close(nvs);
+  return committed;
+}
+
+static touchpin::Stored readTouchPin(touchpin::Record& record) {
+  nvs_handle_t nvs;
+  const esp_err_t opened = nvs_open(PIN_NAMESPACE, NVS_READONLY, &nvs);
+  if (opened == ESP_ERR_NVS_NOT_FOUND) return touchpin::Stored::Absent;
+  if (opened != ESP_OK) return touchpin::Stored::Fault;
+  size_t size = sizeof(record);
+  const esp_err_t read = nvs_get_blob(nvs, PIN_KEY, &record, &size);
+  nvs_close(nvs);
+  if (read == ESP_ERR_NVS_NOT_FOUND) return touchpin::Stored::Absent;
+  return read == ESP_OK && size == sizeof(record) ? touchpin::Stored::Present : touchpin::Stored::Fault;
+}
+
+static bool digestTouchPin(const uint8_t* salt, const char* pin, size_t length, uint8_t* out) {
+  constexpr size_t SaltSize = sizeof(touchpin::Record::salt);
+  uint8_t data[SaltSize + touchpin::MaxLength];
+  memcpy(data, salt, SaltSize);
+  memcpy(data + SaltSize, pin, length);
+  const bool ok = mbedtls_sha256(data, SaltSize + length, out, 0) == 0;
+  touchpin::wipe(data, sizeof(data));
+  return ok;
+}
+
+static void publishTouchLease(touchpin::Lease lease) {
+  portENTER_CRITICAL(&touchLeaseMux);
+  touchLease = lease;
+  portEXIT_CRITICAL(&touchLeaseMux);
+}
+
+static bool allowTouchDispatch(uint32_t session) {
+  portENTER_CRITICAL(&touchLeaseMux);
+  const bool allowed = touchLease.permits(session, millis());
+  portEXIT_CRITICAL(&touchLeaseMux);
+  return allowed;
+}
+
+static void initTouchPin() {
+  touchpin::Record record{};
+  const auto state = readTouchPin(record);
+  static touchpin::Gate gate({nullptr, saveTouchPin,
+                            [](uint8_t* out, size_t size) { esp_fill_random(out, size); }, digestTouchPin}, state, record);
+  touchLock = &gate;
+  touchLock->observe(publishTouchLease);
+  ui::setTouchPin(touchLock);
+  display::onNewTouch([](uint32_t now) { touchLock->notePress(now); });
+}
+
 static void saveParams() {
+  if (!touchLock->allowsPortal()) return;
   // Wer am Display das Portal öffnet, steht davor: so lässt sich ein vergessenes Passwort löschen
   settings::get().password = "";
   updater::confirm();  // wer das Portal bedient, hat ein laufendes Display vor sich
@@ -286,14 +355,15 @@ static void showPortalMessage() {
 }
 
 static void openSettings() {
-  if (portalActive) return;
+  if (portalActive || !touchLock->allowsPortal()) return;
+  wm.setEnableConfigPortal(true);
   wm.startConfigPortal(PORTAL_AP_NAME);
   portalActive = true;
   showPortalMessage();
 }
 
 static void closeSettings() {
-  if (!portalActive || WiFi.status() != WL_CONNECTED) return;  // ohne WLAN bleibt das Portal offen
+  if (!touchLock->allowsPortal() || !portalActive || WiFi.status() != WL_CONNECTED) return;
   wm.stopConfigPortal();
 }
 
@@ -310,6 +380,7 @@ static void startPending(Command command, uint8_t index, uint32_t id) {
 }
 
 static void onModeSelected(ChargeMode mode) {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   if (previewActive()) return;  // die Vorschau zeigt nicht den echten Ladepunkt
   const bool changingMode = pending(Command::Mode, current).active;
@@ -321,22 +392,24 @@ static void onModeSelected(ChargeMode mode) {
   const ChargeMode shown = changingMode ? modeTarget[current] : state.mode;
   if (mode == shown) return;
   modeTarget[current] = mode;
-  startPending(Command::Mode, current, evcc::requestMode(current, mode));
+  startPending(Command::Mode, current, evcc::requestMode(current, mode, touchLock->generation()));
 }
 
 // Antippen der Akku-Anzeige: Battery Boost umschalten
 static void onBoostTapped() {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   if (previewActive()) return;
   const bool shown = pending(Command::Boost, current).active ? boostTarget[current] : states[current].batteryBoost;
   boostTarget[current] = !shown;
-  startPending(Command::Boost, current, evcc::requestBoost(current, !shown));
+  startPending(Command::Boost, current, evcc::requestBoost(current, !shown, touchLock->generation()));
 }
 
 // Antippen der Fahrzeugzeile: durch die in evcc angelegten Fahrzeuge und "Gastfahrzeug" wechseln.
 // Abgeschickt wird erst, wenn nicht weitergetippt wird – sonst bekäme der Ladepunkt beim
 // Durchtippen kurz jedes Fahrzeug dazwischen zugewiesen.
 static void onVehicleTapped() {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   if (previewActive()) return;
   const EvccState& st = states[current];
@@ -360,20 +433,23 @@ static void onVehicleTapped() {
   strlcpy(vehicleTargetTitle[current], targetTitle, sizeof(vehicleTargetTitle[0]));
   startPending(Command::Vehicle, current, 0);
   vehicleSendAt[current] = millis() + VEHICLE_TAP_DELAY_MS;
+  vehicleTouchSession[current] = touchLock->generation();
 }
 
 // Ladelimit in der Auswahl gewählt
 static void onLimitSelected(bool energy, float value) {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   if (previewActive()) return;
   const EvccState& st = states[current];
   if (!settings::get().chargeLimit || !st.valid || !st.connected || st.heating) return;
   limitTarget[current] = value;
   limitTargetEnergy[current] = energy;
-  startPending(Command::Limit, current, evcc::requestLimit(current, energy, value));
+  startPending(Command::Limit, current, evcc::requestLimit(current, energy, value, touchLock->generation()));
 }
 
 static void onCo2Selected(double before, int value) {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   const EvccState& st = states[current];
   if (previewActive() || solarShown || !st.valid || !st.co2Limit.supported ||
@@ -381,7 +457,7 @@ static void onCo2Selected(double before, int value) {
       pending(Command::Co2, current).active || st.co2Limit.value != before || before == value)
     return;
   co2Target[current] = value;
-  startPending(Command::Co2, current, evcc::requestCo2(current, before, value));
+  startPending(Command::Co2, current, evcc::requestCo2(current, before, value, touchLock->generation()));
 }
 
 static void showLoadpoint(uint8_t index) {
@@ -521,6 +597,7 @@ static void askDecoIfDue(bool screenOn, uint32_t now, uint32_t touched) {
 }
 
 static void onDecoAnswer(bool keep) {
+  if (!touchLock->allows(millis())) return;
   if (decoAskPreview) {  // nur zum Ansehen: nichts speichern
     decoAskPreview = false;
     if (!keep) previewDeco = 0;
@@ -604,11 +681,12 @@ static void updateState() {
       veh.active = false;  // abgesteckt: der Wechsel hat sich erledigt
       dirty = true;
     } else if (veh.active && !veh.id && (int32_t)(millis() - vehicleSendAt[i]) >= 0) {
-      if (!strcmp(st.vehicleName, vehicleTargetName[i])) {
-        veh.active = false;  // einmal im Kreis getippt – nichts zu tun
+      if (!touchLock->permits(vehicleTouchSession[i], millis()) ||
+          !strcmp(st.vehicleName, vehicleTargetName[i])) {
+        veh.active = false;  // Sitzung beendet oder einmal im Kreis getippt
         dirty = true;
       } else {
-        veh.id = evcc::requestVehicle(i, vehicleTargetName[i]);
+        veh.id = evcc::requestVehicle(i, vehicleTargetName[i], vehicleTouchSession[i]);
         veh.since = millis();
       }
     }
@@ -781,6 +859,7 @@ static void updateBacklight() {
   const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, anyCharging(), deliberateWake) ||
                       (mode == screen::Mode::Legacy && portalActive);
   display::setSleeping(!keepOn);
+  if (!keepOn) touchLock->lock();
 
   const int target = keepOn ? settings::backlight() : 0;
   if (brightness != target) {
@@ -1896,7 +1975,10 @@ static void startWebServer() {
   });
   guarded("/settings", handleSettings);
   guarded("/solar", handleSolarEditor);
-  guarded("/screenshot.bmp", []() { display::sendScreenshot(web); });
+  guarded("/screenshot.bmp", []() {
+    if (ui::pinDialogOpen()) web.send(409, "text/plain", "Touch-PIN\n");
+    else display::sendScreenshot(web);
+  });
   guarded("/preview", handlePreview);
   // Update-Status; ?check=1 prüft sofort, ?install=1 installiert eine gefundene neue Version sofort
   guarded("/update", []() {
@@ -1998,6 +2080,7 @@ void setup() {
 
   recordBoot();
   settings::load();
+  initTouchPin();
   display::begin(settings::get().rotation, settings::get().backlightHz);
   brightness = settings::backlight();
   lastActivity = millis();
@@ -2013,7 +2096,10 @@ void setup() {
   WiFi.setSleep(false);  // kein Modem-Sleep am Netzteil: verhindert verpasste Schlüsselwechsel im WLAN
   WiFi.setAutoReconnect(true);
   setupPortal();
-  if (wm.autoConnect(PORTAL_AP_NAME)) {
+  const bool allowPortal = touchLock->allowsPortal();
+  wm.setEnableConfigPortal(allowPortal);
+  // Mit PIN im WLAN weiter verbinden, aber ohne offenes Ausweichportal.
+  if (wm.autoConnect(PORTAL_AP_NAME) || !allowPortal) {
     ui::showMain();
   } else {
     portalActive = true;
@@ -2030,7 +2116,7 @@ void setup() {
       },
       ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
-  evcc::begin();
+  evcc::begin(allowTouchDispatch);
   showStartPage();
   updater::begin();
 }
@@ -2098,6 +2184,7 @@ static void handleUpdates() {
 }
 
 void loop() {
+  ui::updateTouchPin();
   lv_timer_handler();
   wm.process();
   maintainWifi();

@@ -244,7 +244,18 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   speichern: das löscht das Passwort.
 - **Einstellungen am Display** (auch für ein anderes WLAN): „Garage" oben links **3 Sekunden gedrückt halten** →
   das Portal `evcc-Garage` startet erneut. Antippen des Hinweises bricht ab.
-- Nach einem Stromausfall wartet das Display auf den Router und startet nach 5 Minuten ohne WLAN selbst neu.
+- **Touch-PIN (ab Werk aus):** Oben links kurz auf den Titel tippen, 6–10 Zeichen (`0`–`9`, `*`, `#`) eingeben und
+  bestätigen. Aufwecken, Ablesen und Wischen bleiben möglich. Zum Ändern erst entsperren und dann die gewünschte
+  Taste erneut drücken. Nach einer Minute ohne neue Berührung, beim Ausschalten des Bildschirms und nach einem
+  Neustart sperrt sich der Touchscreen wieder. Die PIN gilt nur am Display, nicht im Heimnetz oder bei Zugriff auf
+  die Hardware. Das Web-Passwort bleibt davon unabhängig.
+- **WLAN ändern mit Touch-PIN:** Das offene Einrichtungsportal bleibt bei aktiver PIN aus, auch wenn der Router
+  nicht erreichbar ist. Erst am Display entsperren, den Titel 3 Sekunden halten und die PIN zum Ausschalten der
+  Sperre erneut eingeben. Danach wie oben das Portal öffnen und die Sperre später wieder einrichten.
+- **Touch-PIN vergessen:** Per USB neu installieren und dabei **„Erase device“** anhaken. Das ist ein kompletter
+  Werksreset, der auch WLAN, Web-Passwort und alle anderen Einstellungen löscht. Ohne Löschen bleibt die PIN erhalten.
+- Nach einem Stromausfall wartet das Display auf den Router. Ohne Touch-PIN startet es nach 5 Minuten ohne WLAN
+  selbst neu; mit Touch-PIN versucht es weiter, sich ohne Einrichtungsportal zu verbinden.
 - Weitere Fragen zu Verbindung, Anzeige und Updates beantwortet die [Hilfe](https://tobymarks.github.io/evcc-garage-display/hilfe.html#fragen).
 
 ## Diagnose

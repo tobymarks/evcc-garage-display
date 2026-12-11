@@ -3,6 +3,8 @@
 #include "evcc_client.h"
 #include "config.h"
 
+namespace touchpin { class Gate; }
+
 struct UiView {
   EvccState state;
   bool wifiConnected = false;
@@ -68,6 +70,9 @@ void render(const UiView& view);
 // Vollbild-Hinweis (WLAN-Einrichtung, Verbindungsaufbau, Update …)
 void showMessage(const char* icon, const char* title, const char* text);
 void showMain();
+void setTouchPin(touchpin::Gate* gate);
+void updateTouchPin();
+bool pinDialogOpen();
 // Antippen des Hinweisbildschirms (z. B. um die Einstellungen abzubrechen)
 void onMessageTap(Callback cb);
 // Überschuss in W, so gerechnet wie auf Ladepunkt- und Solarseite
