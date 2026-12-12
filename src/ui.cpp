@@ -55,6 +55,7 @@ static ui::Callback boostCb;
 static ui::Callback vehicleCb;
 static ui::LimitCallback limitCb;
 static ui::Co2Callback co2Cb;
+static ui::PhasesCallback phasesCb;
 
 // Raster für 480x480
 static constexpr int MARGIN = 24;
@@ -210,13 +211,16 @@ static lv_obj_t* pickLbl[PICK_MAX];
 static lv_obj_t* btnPickCancel;
 static lv_obj_t* lblPickCancel;
 static lv_timer_t* pickTimer;
-enum class Picker { Closed, Charging, Limit, Co2 };
+enum class Picker { Closed, Charging, Limit, Co2, Phases };
 static Picker pickPage = Picker::Closed;
 static bool pickFromCharging = false;
 static bool pickerEnergy = false;  // Auswahl in kWh statt in Prozent
 static double co2Before;
 static int co2Draft;
 static bool co2Edited;
+static constexpr int PHASE_OPTIONS[] = {0, 1, 3};
+static int phaseBefore;
+static uint8_t phaseLoadpoint;
 static constexpr int CO2_STEPS[] = {-100, -10, -1, 100, 10, 1};
 static constexpr int CO2_SAVE = sizeof(CO2_STEPS) / sizeof(CO2_STEPS[0]);
 
@@ -415,14 +419,30 @@ static bool canEditCo2(const UiView& v) {
   return co2Shown(v) && v.pendingMode == ChargeMode::None && !v.pendingCo2;
 }
 
+static bool phasesShown(const UiView& v) {
+  return phasesCb && v.state.valid && phases::valid(v.state.phaseSelection.configured) &&
+         v.wifiConnected && !v.stale && !v.solar && !v.readOnly;
+}
+
+static bool chargingSettingsShown(const UiView& v) { return co2Shown(v) || phasesShown(v); }
+
+static bool canEditPhases(const UiView& v) {
+  return phasesShown(v) && v.pendingMode == ChargeMode::None && !v.pendingPhases;
+}
+
+static bool currentPhasePicker(const UiView& v) {
+  return canEditPhases(v) && v.loadpoint == phaseLoadpoint && phases::matches(v.state.phaseSelection, phaseBefore);
+}
+
 static bool canOpenLimit(const UiView& v) {
   return limitShown(v) && !v.stale && !v.solar;
 }
 
 static void openPicker(Picker page) {
   if (!hasLastView) return;
-  if (page == Picker::Charging && !co2Shown(lastView)) return;
+  if (page == Picker::Charging && !chargingSettingsShown(lastView)) return;
   if (page == Picker::Co2 && !canEditCo2(lastView)) return;
+  if (page == Picker::Phases && !canEditPhases(lastView)) return;
   if (page == Picker::Limit && !canOpenLimit(lastView)) return;
   pickFromCharging = pickPage == Picker::Charging && page != Picker::Charging;
   pickPage = page;
@@ -433,6 +453,9 @@ static void openPicker(Picker page) {
     co2Before = lastView.state.co2Limit.value;
     co2Draft = co2Before == co2::UNSET ? 0 : (int)lround(co2Before);
     co2Edited = false;
+  } else if (page == Picker::Phases) {
+    phaseBefore = lastView.state.phaseSelection.configured;
+    phaseLoadpoint = lastView.loadpoint;
   }
   renderPicker();
   lv_obj_remove_flag(picker, LV_OBJ_FLAG_HIDDEN);
@@ -442,11 +465,11 @@ static void openPicker(Picker page) {
 }
 
 static void onLimitClicked(lv_event_t*) {
-  openPicker(co2Shown(lastView) ? Picker::Charging : Picker::Limit);
+  openPicker(chargingSettingsShown(lastView) ? Picker::Charging : Picker::Limit);
 }
 
 static void onPickCancel(lv_event_t*) {
-  if (pickFromCharging && co2Shown(lastView)) openPicker(Picker::Charging);
+  if (pickFromCharging && chargingSettingsShown(lastView)) openPicker(Picker::Charging);
   else closePicker();
 }
 
@@ -455,6 +478,15 @@ static void onPick(lv_event_t* e) {
   if (pickPage == Picker::Charging) {
     if (i == 0) openPicker(Picker::Limit);
     if (i == 1) openPicker(Picker::Co2);
+    if (i == 2) openPicker(Picker::Phases);
+    return;
+  }
+  if (pickPage == Picker::Phases) {
+    if (!currentPhasePicker(lastView)) return closePicker();
+    if (i >= 0 && i < 3 && phases::canChange(lastView.state.phaseSelection, phaseBefore, PHASE_OPTIONS[i])) {
+      closePicker();
+      phasesCb(phaseLoadpoint, phaseBefore, PHASE_OPTIONS[i]);
+    }
     return;
   }
   if (pickPage == Picker::Co2) {
@@ -1348,6 +1380,8 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     snprintf(buf, len, tr("Fahrzeug wird gewechselt …"));
   } else if (v.pendingLimit >= 0) {
     snprintf(buf, len, tr("Ladelimit wird gesetzt …"));
+  } else if (v.pendingPhases) {
+    snprintf(buf, len, tr("Phasenwahl wird gesetzt …"));
   } else if (s.mode == ChargeMode::Off) {
     color = t.warn;
     snprintf(buf, len, tr("Ladepunkt ist aus – Modus wählen"));
@@ -1444,32 +1478,40 @@ static int renderLimitButton(const UiView& v, bool shared) {
   return size.x + 2 * LIMIT_PAD + 2 + LIMIT_GAP;
 }
 
+static const char* phaseName(int value) { return value == 0 ? "Auto" : value == 1 ? "1P" : "3P"; }
+
 static void renderChargingPicker() {
   const UiView& v = lastView;
   const Theme& t = *theme;
   lv_label_set_text(lblPickTitle, tr("Lade-Einstellungen"));
   lv_label_set_text(lblPickSub, "");
   const bool limit = limitShown(v);
-  for (int i = 0; i < PICK_MAX; i++) setVisible(pickBtn[i], i == 1 || (i == 0 && limit));
+  const bool rows[] = {limit, co2Shown(v), phasesShown(v)};
   if (limit) {
     char value[24];
     formatLimit(v, value, sizeof(value), true);
     lv_label_set_text_fmt(pickLbl[0], "%s: %s", tr("Ladelimit"), value);
   }
   const double co2Value = v.state.co2Limit.value;
-  if (co2Value == co2::UNSET) {
+  if (rows[1] && co2Value == co2::UNSET) {
     lv_label_set_text(pickLbl[1], tr("CO2-Grenze"));
-  } else {
+  } else if (rows[1]) {
     char value[24];
     if (co2Value == lround(co2Value)) snprintf(value, sizeof(value), "%ld", lround(co2Value));
     else formatDecimal(value, sizeof(value), co2Value);
     lv_label_set_text_fmt(pickLbl[1], "%s: %s g/kWh", tr("CO2-Grenze"), value);
   }
-  for (int i = limit ? 0 : 1; i < 2; i++) {
-    const bool enabled = i == 0 || canEditCo2(v);
+  if (rows[2])
+    lv_label_set_text_fmt(pickLbl[2], "%s: %s", tr("Phasenwahl"), phaseName(v.state.phaseSelection.configured));
+  int row = 0;
+  for (int i = 0; i < PICK_MAX; i++) {
+    const bool shown = i < 3 && rows[i];
+    setVisible(pickBtn[i], shown);
+    if (!shown) continue;
+    const bool enabled = i == 0 || (i == 1 ? canEditCo2(v) : canEditPhases(v));
     const bool pending = i == 0 && v.pendingLimit >= 0;
     lv_obj_set_size(pickBtn[i], CONTENT_W, 72);
-    lv_obj_set_pos(pickBtn[i], MARGIN, PICK_TOP + (limit ? i : 0) * (72 + PICK_GAP));
+    lv_obj_set_pos(pickBtn[i], MARGIN, PICK_TOP + row++ * (72 + PICK_GAP));
     if (enabled) lv_obj_add_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
     else lv_obj_remove_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(pickBtn[i], t.box, 0);
@@ -1517,10 +1559,36 @@ static void renderCo2Picker() {
   }
 }
 
+static void renderPhasePicker() {
+  const Theme& t = *theme;
+  lv_label_set_text(lblPickTitle, tr("Phasenwahl"));
+  const int active = lastView.state.phasesActive;
+  if (active > 0) lv_label_set_text_fmt(lblPickSub, "%s: %d", tr("Aktive Phasen"), active);
+  else lv_label_set_text_fmt(lblPickSub, "%s: –", tr("Aktive Phasen"));
+  const int w = (CONTENT_W - 2 * PICK_GAP) / 3;
+  for (int i = 0; i < PICK_MAX; i++) {
+    setVisible(pickBtn[i], i < 3);
+    if (i >= 3) continue;
+    const bool selected = PHASE_OPTIONS[i] == phaseBefore;
+    lv_obj_set_size(pickBtn[i], w, 72);
+    lv_obj_set_pos(pickBtn[i], MARGIN + i * (w + PICK_GAP), PICK_TOP);
+    if (selected) lv_obj_remove_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    else lv_obj_add_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(pickBtn[i], selected ? t.activeBg : t.box, 0);
+    lv_obj_set_style_bg_color(pickBtn[i], selected ? t.activeBg : t.pressed, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(pickBtn[i], selected ? t.activeBg : t.border, 0);
+    lv_label_set_text(pickLbl[i], phaseName(PHASE_OPTIONS[i]));
+    lv_obj_set_style_text_font(pickLbl[i], &font_26, 0);
+    lv_obj_set_style_text_color(pickLbl[i], selected ? t.activeFg : t.text, 0);
+    lv_obj_set_style_text_opa(pickLbl[i], LV_OPA_COVER, 0);
+  }
+}
+
 static void renderPicker() {
-  lv_label_set_text(lblPickCancel, pickFromCharging && co2Shown(lastView) ? tr("Zurück") : tr("Abbrechen"));
+  lv_label_set_text(lblPickCancel, pickFromCharging && chargingSettingsShown(lastView) ? tr("Zurück") : tr("Abbrechen"));
   if (pickPage == Picker::Charging) return renderChargingPicker();
   if (pickPage == Picker::Co2) return renderCo2Picker();
+  if (pickPage == Picker::Phases) return renderPhasePicker();
   lv_label_set_text(lblPickTitle, tr("Ladelimit"));
   const UiView& v = lastView;
   const EvccState& s = v.state;
@@ -1915,10 +1983,11 @@ void ui::render(const UiView& v) {
   const char* unit = rs ? tr("RS") : "kW";
   if (strcmp(lv_label_get_text(lblUnit), unit)) lv_label_set_text(lblUnit, unit);
 
-  const bool shared = co2Shown(v);
+  const bool shared = chargingSettingsShown(v);
   const bool limit = limitShown(v);
   if (pageChanged || v.solar || (pickPage == Picker::Charging && !shared) ||
       (pickPage == Picker::Co2 && (!canEditCo2(v) || co2Before != s.co2Limit.value)) ||
+      (pickPage == Picker::Phases && !currentPhasePicker(v)) ||
       (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased)))
     closePicker();
   else if (pickPage != Picker::Closed)
@@ -2092,9 +2161,10 @@ bool ui::decoAskOpen() { return askOpen(); }
 void ui::onDecoAnswer(DecoCallback cb) { decoCb = cb; }
 
 void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost,
-               Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2) {
+               Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2, PhasesCallback onPhases) {
   limitCb = onLimit;
   co2Cb = onCo2;
+  phasesCb = onPhases;
   modeCb = onMode;
   boostCb = onBoost;
   vehicleCb = onVehicle;

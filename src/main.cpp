@@ -74,6 +74,7 @@ static char vehicleTargetName[MAX_LOADPOINTS][VEHICLE_NAME_LEN];
 static char vehicleTargetTitle[MAX_LOADPOINTS][32];
 static float limitTarget[MAX_LOADPOINTS];
 static int co2Target[MAX_LOADPOINTS];
+static int phaseTarget[MAX_LOADPOINTS];
 static bool limitTargetEnergy[MAX_LOADPOINTS];  // Limit in kWh statt in Prozent
 static uint32_t vehicleSendAt[MAX_LOADPOINTS];  // erst abschicken, wenn nicht weitergetippt wird
 static const char* flashMsg = nullptr;
@@ -384,6 +385,19 @@ static void onCo2Selected(double before, int value) {
   startPending(Command::Co2, current, evcc::requestCo2(current, before, value));
 }
 
+static void onPhasesSelected(uint8_t index, int before, int value) {
+  lastActivity = millis();
+  if (index != current || index >= evcc::count() || previewActive() || solarShown ||
+      WiFi.status() != WL_CONNECTED || pending(Command::Mode, index).active || pending(Command::Phases, index).active)
+    return;
+  const EvccState& st = states[index];
+  if (!st.valid || !st.updatedMs || millis() - st.updatedMs > STALE_AFTER_MS ||
+      !phases::canChange(st.phaseSelection, before, value))
+    return;
+  phaseTarget[index] = value;
+  startPending(Command::Phases, index, evcc::requestPhases(index, before, value));
+}
+
 static void showLoadpoint(uint8_t index) {
   if (index >= evcc::count() || (index == current && !solarShown)) return;
   current = index;
@@ -565,7 +579,10 @@ static const char* checkPending(Command command, uint8_t i, bool reached, const 
       return failed;
     }
     // Bestätigt erst ein Zustand, dessen Abfrage nach dem Befehl begonnen hat
-    if (states[i].valid && (int32_t)(states[i].polledMs - done.doneMs) >= 0 && reached) {
+    const uint32_t polled = states[i].polledMs;
+    const bool fresh = command == Command::Phases ? phases::afterPost(polled, done.doneMs)
+                                                   : (int32_t)(polled - done.doneMs) >= 0;
+    if (states[i].valid && fresh && reached) {
       p.active = false;
       dirty = true;
       return nullptr;
@@ -637,6 +654,9 @@ static void updateState() {
       error = e;
     if ((e = checkPending(Command::Co2, i, co2::confirmed(st.co2Limit, co2Target[i]),
                           TR_KEY("CO2-Grenze nicht bestätigt"), TR_KEY("CO2-Grenze nicht bestätigt"))))
+      error = e;
+    if ((e = checkPending(Command::Phases, i, phases::matches(st.phaseSelection, phaseTarget[i]),
+                          TR_KEY("Phasenwahl nicht bestätigt"), TR_KEY("Phasenwahl nicht bestätigt"))))
       error = e;
     if (error) {
       if (i == current) flash(error);
@@ -733,6 +753,8 @@ static void updateState() {
     v.pendingLimit = !preview && pending(Command::Limit, current).active ? limitTarget[current] : -1;
     v.co2Button = !preview;
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
+    v.pendingPhases = !preview && pending(Command::Phases, current).active;
+    v.loadpoint = current;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
     v.page = pagePosition(v.solar);
     v.pageCount = evcc::count() + (settings::get().solarPage || v.solar ? 1 : 0);
@@ -2002,7 +2024,8 @@ void setup() {
   brightness = settings::backlight();
   lastActivity = millis();
 
-  ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected);
+  ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected,
+            onPhasesSelected);
   ui::onMessageTap(closeSettings);
   ui::onDecoAnswer(onDecoAnswer);
   ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), tr("WLAN-Verbindung wird aufgebaut"));
