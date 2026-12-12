@@ -17,6 +17,8 @@ static bool limitEnergy;
 static float requestedLimit;
 static double co2Before;
 static int requestedCo2;
+static int phaseCalls, phaseBefore, requestedPhases;
+static uint8_t phasePage;
 
 uint32_t millis() { return ticks; }
 
@@ -345,6 +347,84 @@ static void testChargingSettings() {
   touch(false, 300);  // let the page slide finish before the next test
 }
 
+static void testPhaseSelection() {
+  UiView view;
+  view.page = 2;
+  view.loadpoint = 1;  // A solar page comes before this loadpoint
+  view.pageCount = 4;
+  view.wifiConnected = true;
+  view.stale = false;
+  auto& s = view.state;
+  s.valid = true;
+  s.mode = ChargeMode::Off;
+  s.phasesActive = 3;
+  auto label = [](const char* text) { return visibleLabel(lv_screen_active(), text); };
+  auto click = [&](const char* text) { tap(label(text)); };
+  auto open = [&](const char* configured) { click(ICON_SETTINGS); click(configured); };
+
+  ui::render(view);
+  assert(!label(ICON_SETTINGS));
+  s.phaseSelection.configured = 0;
+  ui::render(view);
+  touch(false, 300);
+  open("Phasenwahl: Auto");  // Phase settings also work when unplugged and the mode is off
+  assert(label("Aktive Phasen: 3") && label("Auto") && label("1P") && label("3P"));
+  click("Auto");
+  assert(phaseCalls == 0 && label("Phasenwahl"));
+  click("Zurück");
+  click("Abbrechen");
+  assert(phaseCalls == 0);
+
+  open("Phasenwahl: Auto");
+  click("3P");
+  assert(phaseCalls == 1 && phasePage == 1 && phaseBefore == 0 && requestedPhases == 3);
+  view.pendingPhases = true;
+  ui::render(view);
+  click(ICON_SETTINGS);
+  assert(label("Phasenwahl: Auto") && !label("Phasenwahl: 3P"));
+  click("Phasenwahl: Auto");
+  assert(!label("3P") && phaseCalls == 1);  // An active 3P is not a configured 3P
+  s.phaseSelection.configured = 3;
+  s.phasesActive = 1;
+  view.pendingPhases = false;
+  ui::render(view);
+  click("Phasenwahl: 3P");
+  assert(label("Aktive Phasen: 1"));
+
+  view.stale = true;
+  ui::render(view);
+  assert(!label(ICON_SETTINGS) && !label("Phasenwahl"));
+  view.stale = false;
+  ui::render(view);
+  open("Phasenwahl: 3P");
+  s.phaseSelection.configured = 1;
+  ui::render(view);
+  assert(!label("Phasenwahl"));
+  open("Phasenwahl: 1P");
+  view.readOnly = true;
+  ui::render(view);
+  assert(!label(ICON_SETTINGS) && !label("Phasenwahl"));
+  view.readOnly = false;
+  ui::render(view);
+  open("Phasenwahl: 1P");
+  ++view.page;
+  ui::render(view);
+  assert(!label("Phasenwahl") && phaseCalls == 1);
+  touch(false, 300);
+
+  view.co2Button = s.co2Limit.supported = view.limitButton = s.connected = s.socBased = true;
+  s.limitSoc = 80;
+  ui::render(view);
+  click(ICON_SETTINGS);
+  const auto limit = boundsOf(lv_obj_get_parent(label("Ladelimit: 80 %")));
+  const auto co2 = boundsOf(lv_obj_get_parent(label("CO2-Grenze")));
+  const auto phase = boundsOf(lv_obj_get_parent(label("Phasenwahl: 1P")));
+  const auto cancel = boundsOf(lv_obj_get_parent(label("Abbrechen")));
+  assert(limit.y2 < co2.y1 && co2.y2 < phase.y1 && phase.y2 < cancel.y1);
+  click("Abbrechen");
+  assert(phaseCalls == 1);
+}
+
 // Weihnachtsgruß: Antworten, Antippen daneben und auf die Karte, Zeitablauf
 static int decoAnswers;
 static bool decoKept;
@@ -427,10 +507,14 @@ int main() {
   ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] {},
             [](int direction) { swipeDirection = direction; }, nullptr, nullptr,
             [](bool energy, float value) { ++limitCalls; limitEnergy = energy; requestedLimit = value; },
-            [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
+            [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; },
+            [](uint8_t page, int before, int value) {
+              ++phaseCalls; phasePage = page; phaseBefore = before; requestedPhases = value;
+            });
   testEnergyFlowOrder();
   testLoadpointLayout();
   testChargingSettings();
+  testPhaseSelection();
   testDecoAsk();
 
   UiView view;
