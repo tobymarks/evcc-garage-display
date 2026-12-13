@@ -20,6 +20,7 @@
 #include <functional>
 #include <lvgl.h>
 
+#include "backlight.h"
 #include "board.h"
 #include "config.h"
 #include "display.h"
@@ -82,6 +83,7 @@ static bool dirty = true;
 
 static uint32_t lastActivity = 0;
 static int brightness = 0;
+static backlight::Brightness backlightBrightness;
 static screen::Power screenPower;
 static uint32_t handledTouch = 0;
 static bool webWakeRequested = false;
@@ -782,7 +784,7 @@ static void updateBacklight() {
                       (mode == screen::Mode::Legacy && portalActive);
   display::setSleeping(!keepOn);
 
-  const int target = keepOn ? settings::backlight() : 0;
+  const int target = backlightBrightness.target(keepOn, s.brightnessPct);
   if (brightness != target) {
     // weich überblenden
     brightness += constrain(target - brightness, -12, 12);
@@ -1925,10 +1927,16 @@ static void startWebServer() {
   // Taktung der Hintergrundbeleuchtung ausprobieren (#21): manche Boards bleiben mit der schnellen Taktung
   // unter 90 % Helligkeit dunkel. ?hz=… (100 bis 40000) gilt bis zum Neustart; ohne aktiven Zeitplan weckt es auch den Bildschirm.
   // Mit &save=1 wird der Wert gespeichert und das Display startet neu: Dann gilt die Taktung schon ab dem
-  // Start, ohne Umschalten im laufenden Betrieb.
+  // Start, ohne Umschalten im laufenden Betrieb. ?pct=… ändert nur den Helligkeits-Sollwert im RAM.
   guarded("/backlight", []() {
     String s;
-    if (web.hasArg("hz")) {
+    if (web.hasArg("pct")) {
+      const String pct = web.arg("pct");
+      if (!backlightBrightness.setPercent(web.args(), pct.c_str(), pct.length())) {
+        web.send(400, "text/plain; charset=utf-8", "Bitte nur pct als ganze Zahl von 10 bis 100 angeben.\n");
+        return;
+      }
+    } else if (web.hasArg("hz")) {
       const uint32_t hz = constrain(web.arg("hz").toInt(), (long)MIN_BACKLIGHT_HZ, (long)MAX_BACKLIGHT_HZ);
       if (web.arg("save") == "1") {
         settings::get().backlightHz = hz;
@@ -1941,8 +1949,9 @@ static void startWebServer() {
       if (!display::setBacklightHz(hz)) s = String(hz) + " Hz lässt sich nicht einstellen.\n";
       lastActivity = millis();
     }
+    const Settings& saved = settings::get();
     s += "Hintergrundbeleuchtung: Taktung " + String(display::backlightHz()) + " Hz (gespeichert für den Start: " +
-         String(settings::get().backlightHz) + " Hz), Helligkeit " + String(settings::get().brightnessPct) + " %\n";
+         String(saved.backlightHz) + " Hz), Helligkeit " + String(backlightBrightness.percent(saved.brightnessPct)) + " %\n";
     web.send(200, "text/plain; charset=utf-8", s);
   });
   // Lasttest gegen Bildstörungen: löst eine WLAN-Suche aus (wie das Einstellungsportal)
@@ -1975,7 +1984,7 @@ static void startNetworkServices() {
     ArduinoOTA.setRebootOnSuccess(false);
     ArduinoOTA.onEnd([]() { restartAt = millis() + 500; });
     ArduinoOTA.onStart([]() {
-      display::setBrightness(settings::backlight());
+      display::setBrightness(backlightBrightness.target(true, settings::get().brightnessPct));
       ui::showMessage(ICON_SETTINGS, "Update", tr("Neue Firmware wird installiert …"));
       lv_refr_now(nullptr);
     });
@@ -1999,7 +2008,7 @@ void setup() {
   recordBoot();
   settings::load();
   display::begin(settings::get().rotation, settings::get().backlightHz);
-  brightness = settings::backlight();
+  brightness = backlightBrightness.target(true, settings::get().brightnessPct);
   lastActivity = millis();
 
   ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected);
@@ -2007,7 +2016,7 @@ void setup() {
   ui::onDecoAnswer(onDecoAnswer);
   ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), tr("WLAN-Verbindung wird aufgebaut"));
   lv_refr_now(nullptr);
-  display::setBrightness(settings::backlight());  // erst einschalten, wenn ein Bild im Speicher steht
+  display::setBrightness(brightness);  // erst einschalten, wenn ein Bild im Speicher steht
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // kein Modem-Sleep am Netzteil: verhindert verpasste Schlüsselwechsel im WLAN
