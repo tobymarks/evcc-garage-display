@@ -8,6 +8,7 @@
 #include "fw_version.h"
 #include "icons.h"
 #include "lang.h"
+#include "touch_pin.h"
 
 LV_FONT_DECLARE(font_16);
 LV_FONT_DECLARE(font_18);
@@ -55,6 +56,21 @@ static ui::Callback boostCb;
 static ui::Callback vehicleCb;
 static ui::LimitCallback limitCb;
 static ui::Co2Callback co2Cb;
+static touchpin::Gate* touchPin;
+enum class PinPage { Closed, Enroll, Confirm, Unlock, Disable };
+static PinPage pinPage = PinPage::Closed;
+static lv_obj_t *scrPin, *pinTitle, *pinStatus, *pinMask, *pinSubmit;
+static char pinEntry[touchpin::MaxLength], pinFirst[touchpin::MaxLength];
+static size_t pinLength, pinFirstLength;
+static uint32_t pinInputAt;
+static uint32_t pinGeneration;
+static void openPin(PinPage page);
+static void closePin();
+static bool allowTouchChange() {
+  if (!touchPin || touchPin->allows(lv_tick_get())) return true;
+  openPin(PinPage::Unlock);
+  return false;
+}
 
 // Raster für 480x480
 static constexpr int MARGIN = 24;
@@ -295,14 +311,14 @@ static void onSegment(lv_event_t* e) {
       } else if (lv_tick_elaps(modePress.started) >= STOP_HOLD_MS) {
         // Auch einen nicht verfügbaren Ladestopp verbrauchen: Loslassen ist kein Moduswechsel.
         modePress.active = false;
-        if (modePress.stopArmed && canStop(lastView) && modeCb) modeCb(ChargeMode::Off);
+        if (modePress.stopArmed && canStop(lastView) && modeCb && allowTouchChange()) modeCb(ChargeMode::Off);
       }
       break;
     }
     case LV_EVENT_CLICKED: {
       const bool tap = modePress.active && lv_tick_elaps(modePress.started) < STOP_HOLD_MS;
       modePress.active = false;
-      if (tap && modeCb) modeCb(SEG_MODES[(intptr_t)lv_event_get_user_data(e)]);
+      if (tap && modeCb && allowTouchChange()) modeCb(SEG_MODES[(intptr_t)lv_event_get_user_data(e)]);
       break;
     }
     case LV_EVENT_PRESS_LOST:
@@ -314,7 +330,14 @@ static void onSegment(lv_event_t* e) {
 }
 
 static void onHeaderLongPress(lv_event_t*) {
-  if (settingsCb) settingsCb();
+  if (!allowTouchChange()) return;
+  if (touchPin && !touchPin->allowsPortal()) openPin(PinPage::Disable);
+  else if (settingsCb) settingsCb();
+}
+
+static void onHeaderShortClick(lv_event_t*) {
+  if (touchPin && touchPin->allowsPortal()) openPin(PinPage::Enroll);
+  else if (touchPin && !touchPin->allows(lv_tick_get())) openPin(PinPage::Unlock);
 }
 
 static void setTranslateX(void* o, int32_t v) {
@@ -379,11 +402,11 @@ static void setBigIcon(const char* icon) {
 }
 
 static void onBatteryClicked(lv_event_t*) {
-  if (boostCb) boostCb();
+  if (boostCb && allowTouchChange()) boostCb();
 }
 
 static void onVehicleClicked(lv_event_t*) {
-  if (vehicleCb) vehicleCb();
+  if (vehicleCb && allowTouchChange()) vehicleCb();
 }
 
 static void renderPicker();
@@ -404,6 +427,131 @@ static void closeAsk() {
   lv_obj_add_flag(ask, LV_OBJ_FLAG_HIDDEN);
   lv_obj_set_style_opa(lblStatus, LV_OPA_COVER, 0);
   lv_timer_pause(askTimer);
+}
+
+static void clearPinEntry() {
+  touchpin::wipe(pinEntry, sizeof(pinEntry));
+  pinLength = 0;
+  lv_label_set_text(pinMask, "");
+}
+
+static void closePin() {
+  if (!ui::pinDialogOpen()) return;
+  pinPage = PinPage::Closed;
+  clearPinEntry();
+  touchpin::wipe(pinFirst, sizeof(pinFirst));
+  pinFirstLength = 0;
+  lv_screen_load(scrMain);
+  lv_obj_delete(scrPin);
+  scrPin = nullptr;
+}
+
+static void pinKey(lv_event_t* e) {
+  const intptr_t key = (intptr_t)lv_event_get_user_data(e);
+  const uint32_t now = lv_tick_get();
+  if (now - pinInputAt >= touchpin::IdleMs) return closePin();
+  pinInputAt = now;
+  if (key == 0) return closePin();
+  if (pinPage == PinPage::Disable && !touchPin->allows(now)) return closePin();
+  if (key != -1) {
+    if (key == -2) {
+      if (pinLength) pinEntry[--pinLength] = 0;
+    } else if (pinLength < touchpin::MaxLength) {
+      pinEntry[pinLength++] = (char)key;
+    }
+    char mask[touchpin::MaxLength + 1]{};
+    memset(mask, '*', pinLength);
+    lv_label_set_text(pinMask, mask);
+    return;
+  }
+
+  using touchpin::Result;
+  Result result = Result::Invalid;
+  if (pinPage == PinPage::Enroll && touchpin::valid(pinEntry, pinLength)) {
+    memcpy(pinFirst, pinEntry, pinLength);
+    pinFirstLength = pinLength;
+    pinPage = PinPage::Confirm;
+    clearPinEntry();
+    lv_label_set_text(pinTitle, tr("Touch-PIN bestätigen"));
+    lv_label_set_text(pinStatus, tr("Dieselbe PIN erneut eingeben."));
+    return;
+  }
+  if (pinPage == PinPage::Confirm) {
+    if (pinLength == pinFirstLength && !memcmp(pinEntry, pinFirst, pinLength))
+      result = touchPin->enroll(pinEntry, pinLength);
+    else {
+      clearPinEntry();
+      lv_label_set_text(pinStatus, tr("Die PINs stimmen nicht überein."));
+      return;
+    }
+  } else if (pinPage == PinPage::Unlock) {
+    result = touchPin->unlock(pinEntry, pinLength, now);
+  } else if (pinPage == PinPage::Disable) {
+    result = touchPin->disable(pinEntry, pinLength, now);
+    if (result == Result::Wrong) {
+      pinPage = PinPage::Unlock;
+      lv_label_set_text(pinTitle, tr("Touch entsperren"));
+      lv_label_set_text(pinSubmit, "OK");
+    }
+  }
+  if (result == Result::Ok) return closePin();
+  clearPinEntry();
+  const char* message = tr("6–10 Zeichen: 0–9, * und #");
+  if (result == Result::Fault) message = tr("PIN-Speicher nicht verfügbar.");
+  if (result == Result::Wrong) message = tr("Falsche PIN. 5 Sekunden warten.");
+  if (result == Result::Wait) message = tr("Bitte 5 Sekunden warten.");
+  lv_label_set_text(pinStatus, message);
+}
+
+static lv_obj_t* addPinKey(const char* label, intptr_t key, int x, int y, int width, int height) {
+  lv_obj_t* button = makeBox(scrPin);
+  lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_pos(button, x, y);
+  lv_obj_set_size(button, width, height);
+  lv_obj_set_style_radius(button, 10, 0);
+  lv_obj_set_style_bg_color(button, theme->box, 0);
+  lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
+  lv_obj_add_event_cb(button, pinKey, LV_EVENT_SHORT_CLICKED, (void*)key);
+  lv_obj_t* text = makeLabel(button, &font_22);
+  lv_label_set_text(text, label);
+  lv_obj_center(text);
+  return text;
+}
+
+static void openPin(PinPage page) {
+  if (!touchPin || ui::pinDialogOpen() || lv_screen_active() != scrMain) return;
+  closePicker();
+  closeAsk();
+  modePress.active = false;
+  if (lv_indev_t* input = lv_indev_active()) lv_indev_wait_release(input);
+  pinPage = page;
+  pinInputAt = lv_tick_get();
+  scrPin = lv_obj_create(nullptr);
+  lv_obj_remove_flag(scrPin, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_bg_color(scrPin, theme->bg, 0);
+  lv_obj_set_style_text_color(scrPin, theme->text, 0);
+  pinTitle = makeLabel(scrPin, &font_26);
+  lv_label_set_text(pinTitle, page == PinPage::Enroll ? tr("Touch-PIN einrichten") :
+                                  page == PinPage::Disable ? tr("Touch-PIN ausschalten") : tr("Touch entsperren"));
+  lv_obj_align(pinTitle, LV_ALIGN_TOP_MID, 0, 18);
+  pinStatus = makeLabel(scrPin, &font_18);
+  lv_obj_set_width(pinStatus, 432);
+  lv_obj_set_style_text_align(pinStatus, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_text(pinStatus, page == PinPage::Enroll ? tr("Vergessen? Nur USB-Reset löscht die PIN.") :
+                                   page == PinPage::Disable ? tr("PIN erneut eingeben, um die Sperre zu entfernen.") :
+                                                                tr("6–10 Zeichen: 0–9, * und #"));
+  lv_obj_align(pinStatus, LV_ALIGN_TOP_MID, 0, 57);
+  pinMask = makeLabel(scrPin, &font_26);
+  lv_obj_align(pinMask, LV_ALIGN_TOP_MID, 0, 110);
+  for (int i = 0; i < 12; ++i) {
+    const char key = "123456789*0#"[i];
+    const char text[] = {key, '\0'};
+    addPinKey(text, key, 24 + i % 3 * 146, 155 + i / 3 * 61, 140, 55);
+  }
+  addPinKey(tr("Abbrechen"), 0, 24, 408, 140, 55);
+  addPinKey(tr("Löschen"), -2, 170, 408, 140, 55);
+  pinSubmit = addPinKey(page == PinPage::Disable ? tr("Ausschalten") : "OK", -1, 316, 408, 140, 55);
+  lv_screen_load(scrPin);
 }
 
 static bool co2Shown(const UiView& v) {
@@ -442,7 +590,7 @@ static void openPicker(Picker page) {
 }
 
 static void onLimitClicked(lv_event_t*) {
-  openPicker(co2Shown(lastView) ? Picker::Charging : Picker::Limit);
+  if (allowTouchChange()) openPicker(co2Shown(lastView) ? Picker::Charging : Picker::Limit);
 }
 
 static void onPickCancel(lv_event_t*) {
@@ -451,6 +599,7 @@ static void onPickCancel(lv_event_t*) {
 }
 
 static void onPick(lv_event_t* e) {
+  if (!allowTouchChange()) return;
   const int i = (int)(intptr_t)lv_event_get_user_data(e);
   if (pickPage == Picker::Charging) {
     if (i == 0) openPicker(Picker::Limit);
@@ -619,6 +768,7 @@ static void buildMain() {
   lv_obj_set_size(header, HEADER_MIN_W, HEADER_H);
   lv_obj_add_flag(header, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(header, onHeaderLongPress, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_add_event_cb(header, onHeaderShortClick, LV_EVENT_SHORT_CLICKED, nullptr);
   lblTitle = makeLabel(header, TITLE_FONT);
   lv_obj_align(lblTitle, LV_ALIGN_LEFT_MID, MARGIN + 4, 4);
 
@@ -890,6 +1040,7 @@ static void placeAsk() {
 }
 
 static void onAskAnswer(lv_event_t* e) {
+  if (!allowTouchChange()) return;
   const bool keep = (intptr_t)lv_event_get_user_data(e) == 1;
   closeAsk();
   if (decoCb) decoCb(keep);
@@ -961,7 +1112,7 @@ static void buildAsk() {
 }
 
 static void onMessageClicked(lv_event_t*) {
-  if (messageTapCb) messageTapCb();
+  if (messageTapCb && (!touchPin || touchPin->allowsPortal())) messageTapCb();
 }
 
 static void buildMessage() {
@@ -2064,7 +2215,13 @@ void ui::setDeco(bool on) {
   if (hasLastView) render(lastView);
 }
 
-void ui::setAwake(bool awake) { deco::setAwake(awake); }
+void ui::setAwake(bool awake) {
+  if (!awake && touchPin) {
+    touchPin->lock();
+    closePin();
+  }
+  deco::setAwake(awake);
+}
 
 void ui::chargeStarted() {
   const UiView& v = lastView;
@@ -2073,6 +2230,7 @@ void ui::chargeStarted() {
 }
 
 bool ui::askDeco() {
+  if (touchPin && !touchPin->allows(lv_tick_get())) return false;
   if (!deco::enabled() || !hasLastView || lv_screen_active() != scrMain || pickPage != Picker::Closed) return false;
   modePress.active = false;
   lv_obj_update_layout(scrMain);
@@ -2110,6 +2268,7 @@ void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback 
 }
 
 void ui::showMessage(const char* icon, const char* title, const char* text) {
+  closePin();
   closePicker();
   closeAsk();
   modePress.active = false;
@@ -2120,7 +2279,7 @@ void ui::showMessage(const char* icon, const char* title, const char* text) {
 }
 
 void ui::showLimitPicker(bool show) {
-  if (show)
+  if (show && (!touchPin || touchPin->allows(lv_tick_get())))
     openPicker(Picker::Limit);
   else
     closePicker();
@@ -2129,5 +2288,27 @@ void ui::showLimitPicker(bool show) {
 void ui::onMessageTap(Callback cb) { messageTapCb = cb; }
 
 void ui::showMain() {
+  closePin();
   if (lv_screen_active() != scrMain) lv_screen_load(scrMain);
+}
+
+void ui::setTouchPin(touchpin::Gate* gate) {
+  touchPin = gate;
+  pinGeneration = gate ? gate->generation() : 0;
+}
+
+bool ui::pinDialogOpen() { return pinPage != PinPage::Closed; }
+
+void ui::updateTouchPin() {
+  if (!touchPin) return;
+  const uint32_t now = lv_tick_get();
+  touchPin->expire(now);
+  if (pinDialogOpen() && (now - pinInputAt >= touchpin::IdleMs ||
+                          (pinPage == PinPage::Disable && !touchPin->allows(now)))) closePin();
+  if (pinGeneration != touchPin->generation()) {
+    pinGeneration = touchPin->generation();
+    modePress.active = false;
+    closePicker();
+    closeAsk();
+  }
 }

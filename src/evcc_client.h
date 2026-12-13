@@ -117,20 +117,20 @@ struct EvccDiagnostics {
 // Ladepunkte werden über ihre Position in den Einstellungen angesprochen (0 … count()-1)
 namespace evcc {
 using Diagnostics = EvccDiagnostics;
-void begin();
+void begin(bool (*allowTouchDispatch)(uint32_t session));
 uint8_t count();
 // Kopiert den neuesten Zustand aller Ladepunkte, die Fahrzeugliste und die Solardaten, sofern sich
 // seit dem letzten Aufruf etwas geändert hat; dann true.
 bool latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar);
 // Befehle laufen im Netzwerk-Task; je Art und Ladepunkt zählt nur der zuletzt angefragte.
 // Rückgabe: Nummer der Anfrage, zum Abgleich mit status().
-uint32_t requestMode(uint8_t index, ChargeMode mode);
-uint32_t requestBoost(uint8_t index, bool on);
+uint32_t requestMode(uint8_t index, ChargeMode mode, uint32_t session);
+uint32_t requestBoost(uint8_t index, bool on, uint32_t session);
 // Fahrzeug am Ladepunkt setzen (leerer Name = Gastfahrzeug / Zuordnung lösen)
-uint32_t requestVehicle(uint8_t index, const char* name);
+uint32_t requestVehicle(uint8_t index, const char* name, uint32_t session);
 // Ladelimit setzen: in Prozent (limitsoc) oder als Energie dieser Ladung in kWh (limitenergy, 0 = keins)
-uint32_t requestLimit(uint8_t index, bool energy, float value);
-uint32_t requestCo2(uint8_t index, double before, int value);
+uint32_t requestLimit(uint8_t index, bool energy, float value, uint32_t session);
+uint32_t requestCo2(uint8_t index, double before, int value, uint32_t session);
 CommandStatus status(Command command, uint8_t index);
 // Kleinster bisher freier Stack des Netzwerk-Tasks in Byte (für /diag)
 uint32_t stackFree();
