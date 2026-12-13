@@ -52,6 +52,9 @@ void settings::load() {
   s.hostname = cleanHostname(prefs.getString("name", HOSTNAME));
   if (s.hostname.isEmpty()) s.hostname = HOSTNAME;
   s.password = prefs.getString("pw", "");
+  const String savedZone = prefs.isKey("timezone") ? prefs.getString("timezone") : "";
+  s.timeZone = timezones::find(savedZone.c_str());
+  if (!s.timeZone) s.timeZone = &timezones::defaultZone();
   // Ohne gespeicherte Sprache: Ein schon eingerichtetes Display bleibt deutsch, ein neues beginnt englisch
   s.language = prefs.getUChar("lang", (uint8_t)(prefs.isKey("host") ? Lang::De : Lang::En));
   prefs.end();
@@ -103,6 +106,7 @@ void settings::save() {
   prefs.putString("name", s.hostname);
   prefs.putString("pw", s.password);
   prefs.putUChar("lang", s.language);
+  prefs.putString("timezone", s.timeZone->name);
   prefs.end();
 }
 

@@ -7,6 +7,7 @@
 #include "config.h"
 #include "co2_state.h"
 #include "settings.h"
+#include "timezones.h"
 
 static SemaphoreHandle_t lock;
 static uint8_t lpCount = 1;
@@ -176,11 +177,11 @@ static void parsePlants(JsonObject root, EvccSolar& out) {
 // "2026-11-13T00:00:00+01:00" in Ortszeit – so erwartet evcc Beginn und Ende
 static void isoLocal(time_t t, char* buf, size_t len) {
   struct tm tm;
-  localtime_r(&t, &tm);
-  char zone[8];
-  strftime(zone, sizeof(zone), "%z", &tm);  // "+0100"
+  timezones::localTime(&t, &tm);
+  const int offset = timezones::offsetSeconds(t);
+  const int minutes = abs(offset) / 60;
   const size_t n = strftime(buf, len, "%Y-%m-%dT%H:%M:%S", &tm);
-  snprintf(buf + n, len - n, "%.3s:%.2s", zone, zone + 3);
+  snprintf(buf + n, len - n, "%c%02d:%02d", offset < 0 ? '-' : '+', minutes / 60, minutes % 60);
 }
 
 // Stundenwerte von heute für die Solarseite: Erzeugung und Prognose der vergangenen Stunden aus dem
@@ -189,14 +190,8 @@ static void isoLocal(time_t t, char* buf, size_t len) {
 static bool fetchSolar() {
   const time_t now = time(nullptr);
   if (now < 1700000000) return false;
-  struct tm tm;
-  localtime_r(&now, &tm);
-  tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
-  tm.tm_isdst = -1;
-  const time_t dayStart = mktime(&tm);
-  tm.tm_mday += 1;
-  tm.tm_isdst = -1;
-  const time_t dayEnd = mktime(&tm);
+  time_t dayStart, dayEnd;
+  timezones::localDayBounds(now, dayStart, dayEnd);
   char from[32], to[32];
   isoLocal(dayStart, from, sizeof(from));
   isoLocal(dayEnd, to, sizeof(to));
