@@ -41,11 +41,12 @@
         <div class="section-head">
           <h2>Before you start</h2>
           <p class="sub">You need the Guition ESP32-4848S040C (4-inch, 480 × 480), a USB data cable, Wi-Fi where the display will go, and evcc 0.316 or later with a configured charge point. Have the address and port of your evcc instance handy.</p>
+          <p class="help-link"><a href="hilfe.html#montage" hreflang="de">Wall mounting and holder tips (in German)</a></p>
         </div>
         <ol class="steps">
           <li>
             <h3>Plug the display into your computer</h3>
-            <p>Use a USB data cable. If the port does not show up, try another cable, preferably USB-A to USB-C. A charging-only cable will not work.</p>
+            <p>Use a USB data cable. If the port does not show up or won't open, try another data cable, either USB-A to USB-C or USB-C to USB-C, depending on your computer. A charging-only cable will not work. On Windows, look for a new port in Device Manager when you plug in the display, usually “USB-SERIAL CH340 (COM…)”.</p>
           </li>
           <li>
             <h3>Install the firmware</h3>
@@ -54,7 +55,8 @@
           <li>
             <h3>Connect to Wi-Fi and select your charge point</h3>
             <p>On your phone, join <b>evcc-Garage</b>. Open <b>192.168.4.1</b> if the setup portal does not open automatically. Choose your home Wi-Fi, enter the evcc address and port, and enter your charging point number. The display starts in English after a fresh install.</p>
-            <p><b>More than one charging point?</b> In “Charging point no.”, enter the numbers separated by commas, e.g. <code>1,2</code> (up to six). Swipe left or right on the display. The list determines the order.</p>
+            <p><b>More than one charging point?</b> In “Charging point no.”, enter up to six numbers separated by commas. With <code>2,1</code>, charging point 2 comes before charging point 1 in the swipe order. Swipe left or right on the display.</p>
+            <p>When you plug in a vehicle, the display can switch to its charging point automatically. It won’t switch automatically for one minute after the last touch. If the solar page is set as the start page and is currently visible, it stays on screen. There’s no need to change the screen timeout.</p>
           </li>
         </ol>
         <div class="more">

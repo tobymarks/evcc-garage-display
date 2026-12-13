@@ -161,13 +161,14 @@
           <p class="eyebrow">Installieren</p>
           <h2>Schnellstart</h2>
           <p class="sub">Du brauchst evcc ab 0.316 mit eingerichtetem Ladepunkt, die evcc-Adresse samt Port und ein USB-Datenkabel. Für die Installation am Computer brauchst du einen Browser mit Web Serial, etwa Chrome, Edge oder Firefox ab Version 151. <a href="quickstart.html" lang="en" hreflang="en">English quick start</a></p>
+          <p class="help-link"><a href="hilfe.html#montage">Hinweise zur Wandmontage und zu Haltern</a></p>
         </div>
 
         <div class="install-grid">
           <ol class="steps">
             <li>
               <h3>Display per USB-C anschließen</h3>
-              <p>Guition <b>ESP32-4848S040C</b> (ESP32-S3, 4″, 480 × 480) mit einem Datenkabel an den Computer stecken – am zuverlässigsten mit USB-A auf USB-C.</p>
+              <p>Guition <b>ESP32-4848S040C</b> (ESP32-S3, 4″, 480 × 480) mit einem USB-Datenkabel an den Computer stecken.</p>
               <a class="buy" href="https://de.aliexpress.com/item/1005012911942193.html">Guition ESP32-4848S040C bei AliExpress kaufen</a>
             </li>
             <li>
@@ -177,7 +178,8 @@
             <li>
               <h3>Mit dem WLAN verbinden</h3>
               <p>Mit dem Handy ins WLAN <b>evcc-Garage</b> wechseln. Öffnet sich die Einrichtung nicht von selbst, ruf <b>192.168.4.1</b> auf. Dort Heimnetz, evcc-Adresse, Port und Ladepunkt eintragen.</p>
-              <p><b>Mehrere Ladepunkte?</b> Im Feld „Ladepunkt-Nr.“ die Nummern durch Kommas trennen, z. B. <code>1,2</code> (bis zu sechs). Auf dem Display nach links oder rechts wischen. Die Liste bestimmt die Reihenfolge.</p>
+              <p><b>Mehrere Ladepunkte?</b> Im Feld „Ladepunkt-Nr.“ bis zu sechs Nummern durch Kommas trennen. Mit <code>2,1</code> steht Ladepunkt 2 in der Wischreihenfolge vor Ladepunkt 1. Auf dem Display nach links oder rechts wischen.</p>
+              <p>Beim Anstecken kann das Display automatisch zum passenden Ladepunkt wechseln. In der ersten Minute nach der letzten Berührung wechselt es nicht automatisch. Ist die Solarseite als Startseite eingestellt und gerade sichtbar, bleibt sie sichtbar. Die Bildschirm-Abschaltzeit musst du dafür nicht ändern.</p>
             </li>
           </ol>
 
@@ -199,7 +201,7 @@
 
         <details class="more">
           <summary>Klappt die Installation nicht?</summary>
-          <p><b>Kein passender Port in der Liste:</b> Ein anderes Kabel probieren. Reine Ladekabel übertragen keine Daten, und mit USB-C auf USB-C klappt es nicht an jedem Rechner. Unter Windows heißt der Port „USB-SERIAL CH340 (COM…)“ – fehlt er, ist der CH340-Treiber nicht installiert.</p>
+          <p><b>Kein passender Port in der Liste oder Port lässt sich nicht öffnen:</b> Erst ein anderes USB-Datenkabel probieren, je nach Rechner USB-A auf USB-C oder USB-C auf USB-C. Unter Windows im Geräte-Manager nach „USB-SERIAL CH340 (COM…)“ schauen. <a href="hilfe.html#kein-port">Weitere Tipps zur Portauswahl</a></p>
           <p><b>„Failed to initialize“ und der Tipp mit der BOOT-Taste:</b> Eine Taste braucht dieses Display nicht, es wechselt von selbst in den Installationsmodus. Meist ist der falsche Port gewählt oder ein anderes Programm belegt ihn, etwa ein serieller Monitor. Kabel kurz abziehen und noch einmal versuchen.</p>
           <p><b>Erneut installieren:</b> Ohne Haken bei „Erase device“ bleiben WLAN und Einstellungen erhalten.</p>
         </details>

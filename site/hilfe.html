@@ -52,7 +52,7 @@
           <p class="guide-sub">Etwa zehn Minuten. Du brauchst einen Computer mit Chrome, Edge oder Firefox ab Version 151 und ein Handy.</p>
           <ol>
             <li>
-              Das Display mit einem <b>Datenkabel</b> an den Computer stecken, am zuverlässigsten von USB-A auf USB-C.
+              Das Display mit einem <b>USB-Datenkabel</b> an den Computer stecken.
             </li>
             <li>
               Auf der <a href="./#installieren">Startseite</a> „Installieren“ klicken und den Port wählen (meist „USB
@@ -69,7 +69,7 @@
                 <tr><th>Sprache / Language</th><td><code>de</code> für Deutsch. Ein neues Display beginnt englisch.</td></tr>
                 <tr><th>evcc-Adresse</th><td>IP-Adresse oder Name des Rechners, auf dem evcc läuft, ohne <code>http://</code>. Zum Beispiel <code>192.168.178.20</code></td></tr>
                 <tr><th>Port</th><td><code>7070</code>, außer du hast ihn in evcc geändert</td></tr>
-                <tr><th>Ladepunkt-Nr.</th><td><code>1</code> ist der erste Ladepunkt in evcc. Mehrere mit Komma, z. B. <code>1,2</code></td></tr>
+                <tr><th>Ladepunkt-Nr.</th><td><code>1</code> ist der erste Ladepunkt in evcc. Mehrere Nummern mit Komma in Wischreihenfolge eintragen: <code>2,1</code> zeigt Ladepunkt 2 vor Ladepunkt 1.</td></tr>
                 <tr><th>Breiten-/Längengrad</th><td>Ungefähr reicht. Damit wechselt das Design nach Sonnenstand zwischen hell und dunkel</td></tr>
                 <tr><th>Drehung</th><td><code>0</code>, oder je 90° im Uhrzeigersinn <code>1</code>, <code>2</code>, <code>3</code></td></tr>
               </table>
@@ -209,11 +209,12 @@
             </p>
           </details>
           <details class="more" id="kein-port">
-            <summary>Beim Installieren erscheint kein passender Port</summary>
+            <summary>Kein passender Port oder „Failed to open serial port“</summary>
             <p>
-              Ein anderes Kabel probieren. Reine Ladekabel übertragen keine Daten, und USB-C auf USB-C klappt nicht an
-              jedem Rechner. Unter Windows heißt der Port „USB-SERIAL CH340 (COM…)“. Fehlt er, ist der CH340-Treiber
-              nicht installiert.
+              Erst ein anderes USB-Datenkabel probieren, je nach Rechner USB-A auf USB-C oder USB-C auf USB-C.
+              Reine Ladekabel übertragen keine Daten. Unter Windows den Geräte-Manager öffnen und schauen, welcher
+              Anschluss beim Einstecken dazukommt. Meist heißt er „USB-SERIAL CH340 (COM…)“. Wenn auch mit einem
+              anderen Datenkabel kein neuer Anschluss erscheint, den CH340-Treiber prüfen.
             </p>
           </details>
           <details class="more" id="failed-initialize">
@@ -420,12 +421,11 @@
             <p>
               Wird nicht geladen und nichts bedient, geht er nach 2 Minuten aus. Die Zeit lässt sich unter „Bildschirm“
               einstellen, mit <code>0</code> bleibt er immer an. Antippen weckt ihn, ohne eine Taste auszulösen. Beim
-              Einstecken und beim Start oder Ende des Ladens geht er von selbst an. Eine Nachtdimmung gibt es bewusst
-              nicht: Wer vor dem Display steht, hat in der Garage Licht an.
+              Einstecken und beim Start oder Ende des Ladens geht er von selbst an, sofern kein Zeitfenster aktiv ist.
             </p>
           </details>
           <details class="more" id="bewegungsmelder">
-            <summary>Bildschirm per Bewegungsmelder oder Home Assistant schalten</summary>
+            <summary>Bildschirm per Bewegungsmelder oder Home Assistant schalten und dimmen</summary>
             <p>
               <code>http://evcc-garage.local:8080/wake</code> wirkt wie eine Berührung, <code>/sleep</code> schaltet
               den Bildschirm sofort aus, bis zur nächsten Berührung oder bis sich am Ladepunkt etwas tut. Ist ein
@@ -435,7 +435,15 @@
   garagendisplay_an:
     url: "http://evcc-garage.local:8080/wake"
   garagendisplay_aus:
-    url: "http://evcc-garage.local:8080/sleep"</code></pre>
+    url: "http://evcc-garage.local:8080/sleep"
+  garagendisplay_helligkeit:
+    url: "http://evcc-garage.local:8080/backlight?pct={{ pct }}"</code></pre>
+            <p>
+              Für die Helligkeit den Befehl z. B. mit <code>pct: 30</code> aufrufen. Erlaubt sind ganze Zahlen von
+              10 bis 100, ohne weitere Parameter. Der Wert gilt bis zum Neustart. Ein ausgeschalteter Bildschirm
+              bleibt aus und nutzt den Wert beim nächsten Aufwachen. Die Taktung bleibt unverändert. Falls das Display
+              beim Dimmen dunkel bleibt, probier unter „Bildschirm“ den Schalter „Dimmen mit langsamer Taktung“.
+            </p>
           </details>
         </div>
 
