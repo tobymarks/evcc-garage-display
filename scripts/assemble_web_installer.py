@@ -74,8 +74,10 @@ def main() -> None:
 
     fonts_dir = args.site_dir / "fonts"
     fonts_dir.mkdir(exist_ok=True)
+    # WOFF2 für die Website (Teilmenge für Deutsch und Englisch), TTF als Rückfallebene
     for weight in ("Medium", "SemiBold", "Bold"):
-        shutil.copy2(Path("tools/fonts") / f"Montserrat-{weight}.ttf", fonts_dir)
+        for ext in ("woff2", "ttf"):
+            shutil.copy2(Path("tools/fonts") / f"Montserrat-{weight}.{ext}", fonts_dir)
 
 
 if __name__ == "__main__":
