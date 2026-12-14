@@ -392,7 +392,7 @@ static void onCo2Selected(double before, int value) {
 
 static void onPhasesSelected(uint8_t index, int before, int value) {
   lastActivity = millis();
-  if (index != current || index >= evcc::count() || previewActive() || solarShown ||
+  if (index != current || index >= evcc::count() || previewActive() || solarShown != SolarView::None ||
       WiFi.status() != WL_CONNECTED || pending(Command::Mode, index).active || pending(Command::Phases, index).active)
     return;
   const EvccState& st = states[index];
