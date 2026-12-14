@@ -8,32 +8,54 @@
     <meta property="og:title" content="evcc garage display: English quick start" />
     <meta property="og:description" content="See how your car is charging and change the mode next to the wallbox. An open-source DIY project for evcc." />
     <meta property="og:image" content="https://tobymarks.github.io/evcc-garage-display/img/garage-wall.jpg" />
+    <meta name="theme-color" content="#010322" />
     <link rel="alternate" hreflang="de" href="./" />
     <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/Montserrat-Bold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/Montserrat-Medium.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header class="hero">
+    <header class="top">
       <nav class="nav wrap" aria-label="Main navigation">
         <a class="brand" href="./">evcc garage display</a>
         <div class="nav-links">
           <a class="keep" href="./" lang="de" hreflang="de">Deutsch</a>
         </div>
       </nav>
-      <div class="hero-grid wrap">
-        <div class="hero-copy">
-          <p class="eyebrow">Open-source DIY project for evcc</p>
-          <h1>A touchscreen<br /><span>by the wallbox.</span></h1>
-          <p class="lead">Check charging power and how much is coming from solar. Change the charging mode without taking out your phone.</p>
-          <p>This is firmware for a DIY display, not a finished product or an official evcc or Home Assistant integration.</p>
-          <div class="cta"><a class="btn primary" href="#quick-start">Quick start</a></div>
-        </div>
-        <figure class="device-stage">
-          <div class="device">
-            <img src="img/charging-dark.png" width="480" height="480" alt="Example charging screen: 7.4 kW, 72% solar" />
+      <div class="top-grid wrap">
+        <h1>A touchscreen<br /><span>by the wallbox.</span></h1>
+
+        <!-- Photo with the screen switched off; a real screenshot of the display sits on top -->
+        <figure class="shot top-shot">
+          <div class="shot-frame">
+            <picture>
+              <source media="(max-width: 600px)" type="image/avif" srcset="img/hero-wall-m-800.avif 800w, img/hero-wall-m-1200.avif 1200w" sizes="100vw" />
+              <source media="(max-width: 600px)" srcset="img/hero-wall-m-900.jpg" />
+              <source type="image/avif" srcset="img/hero-wall-1600.avif 1600w, img/hero-wall-2400.avif 2400w, img/hero-wall-3200.avif 3200w" sizes="(max-width: 1000px) 100vw, max(100vw, 165vh)" />
+              <img
+                src="img/hero-wall-1920.jpg"
+                width="1920"
+                height="1080"
+                fetchpriority="high"
+                alt="The display on a dark garage wall in evening light, with a wallbox and a car out of focus behind it"
+              />
+            </picture>
+            <div class="shot-screen">
+              <img src="img/charging-dark.png" width="480" height="480" alt="Example charging screen: 7.4 kW, 72% solar" />
+              <picture class="shot-glare">
+                <source media="(max-width: 600px)" srcset="img/hero-glare-m.jpg" />
+                <img src="img/hero-glare.jpg" width="480" height="480" alt="" />
+              </picture>
+            </div>
+            <p class="shot-chip">Example screen<span class="chip-more">. The display also supports English.</span></p>
           </div>
-          <figcaption>Example screen. The display also supports English.</figcaption>
+          <figcaption class="tag">Illustration</figcaption>
         </figure>
+
+        <p class="lead">Check charging power and how much is coming from solar. Change the charging mode without taking out your phone.</p>
+        <div class="cta"><a class="btn primary" href="#quick-start">Quick start</a></div>
+        <p class="need">This is open-source firmware for a DIY evcc display, not a finished product or an official evcc or Home Assistant integration.</p>
       </div>
     </header>
     <main>
