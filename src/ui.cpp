@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "solar_views.h"
 
 #include <lvgl.h>
 #include <stdarg.h>
@@ -81,7 +82,7 @@ static constexpr int BOOST_PAD_V = 4;
 static constexpr int LIMIT_GAP = 14;  // Abstand zwischen Fahrzeug und Ladelimit
 static constexpr int LIMIT_PAD = 14;
 static constexpr int SLIDE_PX = 48;  // Weg der Inhalte beim Wechsel des Ladepunkts
-static constexpr int MAX_PAGES = MAX_LOADPOINTS + 1;  // Ladepunkte und die Solarseite
+
 // Solarseite: Balken je Stunde, mindestens 6–20 Uhr, im Sommer so weit wie die Sonne reicht
 static constexpr int CHART_H = 84;
 static constexpr int CHART_MAX = 24;
@@ -98,7 +99,7 @@ static lv_obj_t* header;  // Fläche um den Titel (lange drücken → Einstellun
 static lv_obj_t* lblTitle;
 static lv_obj_t* mid;
 static lv_obj_t* dots;
-static lv_obj_t* dot[MAX_PAGES];
+static lv_obj_t* dot[MAX_DISPLAY_PAGES];
 static lv_obj_t* lblIcons;
 static lv_obj_t* btnBattery;  // Hülle um die Akku-Anzeige; mit Battery Boost ein Knopf
 static lv_obj_t* lblBattery;
@@ -808,7 +809,7 @@ static void buildMain() {
   lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -DOTS_BOTTOM);
   lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(dots, 12, 0);
-  for (int i = 0; i < MAX_PAGES; i++) {
+  for (int i = 0; i < MAX_DISPLAY_PAGES; i++) {
     dot[i] = makeBox(dots);
     lv_obj_set_size(dot[i], DOT, DOT);
     lv_obj_set_style_radius(dot[i], LV_RADIUS_CIRCLE, 0);
@@ -1588,7 +1589,7 @@ static void renderDots(const UiView& v) {
   if (v.solar) lv_obj_add_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   else lv_obj_remove_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY) - HEADER_H);
-  for (int i = 0; i < MAX_PAGES; i++) {
+  for (int i = 0; i < MAX_DISPLAY_PAGES; i++) {
     setVisible(dot[i], i < v.pageCount);
     lv_obj_set_style_bg_color(dot[i], i == v.page ? t.text : t.muted, 0);
     lv_obj_set_style_bg_opa(dot[i], i == v.page ? LV_OPA_COVER : LV_OPA_50, 0);

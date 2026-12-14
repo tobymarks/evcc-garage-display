@@ -4,6 +4,7 @@
 
 #include "icons.h"
 #include "lang.h"
+#include "solar_views.h"
 #include "ui.h"
 
 static uint32_t ticks = 60000;
@@ -129,7 +130,7 @@ static void testLoadpointLayout() {
   view.stale = false;
   view.co2Button = true;
   view.limitButton = true;
-  view.pageCount = 3;
+  view.pageCount = MAX_LOADPOINTS + 2;
   auto& s = view.state;
   s.valid = s.connected = s.charging = s.hasGrid = true;
   s.mode = ChargeMode::Smart;
@@ -198,8 +199,10 @@ static void testLoadpointLayout() {
   assert(!lv_obj_has_flag(dots, LV_OBJ_FLAG_HIDDEN));
   assert(multiModes.y2 < dotRow.y1 && dotRow.y2 < 480);
   assert(abs(dotRow.x1 + dotRow.x2 - 479) <= 1);
+  unsigned visibleDots = 0;
   for (uint32_t i = 0; i < lv_obj_get_child_count(dots); ++i)
-    assert(lv_obj_has_flag(lv_obj_get_child(dots, i), LV_OBJ_FLAG_HIDDEN) == (i >= view.pageCount));
+    visibleDots += !lv_obj_has_flag(lv_obj_get_child(dots, i), LV_OBJ_FLAG_HIDDEN);
+  assert(visibleDots == view.pageCount);
 
   tap(settings);
   assert(visibleLabel(screen, "Lade-Einstellungen"));
@@ -223,6 +226,72 @@ static void testLoadpointLayout() {
   assert(lv_obj_has_flag(tiles, LV_OBJ_FLAG_HIDDEN));
   assert(lv_obj_has_flag(dots, LV_OBJ_FLAG_HIDDEN));
   assert(boundsOf(modes).y1 > multiModes.y1 && boundsOf(modes).y2 < 480);
+}
+
+static void testSolarSwipeLayout() {
+  SolarSettings settings;
+  settings.primary = {SOLAR_BIG_PV, SOLAR_MID_CHART, {SOLAR_TILE_PV, SOLAR_TILE_GRID, SOLAR_TILE_HOME}};
+  const PageOrder order(MAX_LOADPOINTS, SOLAR_LAST, true, true);
+  UiView view;
+  view.pageCount = order.count();
+  view.wifiConnected = view.state.valid = view.state.connected = view.state.hasGrid = view.solarData.valid = true;
+  view.stale = false;
+  view.state.pvPower = 3200;
+  view.state.homePower = 2500;
+  view.state.gridPower = 500;
+  view.state.batterySoc = 60;
+  view.solarData.hourEnergy[12] = 2;
+  view.hour = 12;
+  auto* screen = lv_screen_active();
+  auto render = [&](int expected) {
+    auto page = order.at(view.page);
+    view.solar = page.solar != SolarView::None;
+    const auto& layout = settings.layout(page.solar);
+    view.solarBig = layout.big;
+    view.solarMid = layout.mid;
+    memcpy(view.solarTile, layout.tile, sizeof(layout.tile));
+    ui::render(view);
+    touch(false, 260);  // finish page animation before measuring
+    lv_obj_update_layout(screen);
+    auto* dots = findPageDots(screen);
+    const auto row = boundsOf(dots);
+    assert(abs(row.x1 + row.x2 - 479) <= 1);
+    assert(lv_obj_get_child_count(dots) == 8);
+    for (int i = 0; i < order.count(); ++i) {
+      auto* dot = lv_obj_get_child(dots, i);
+      assert(!lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN));
+      assert(lv_obj_get_style_bg_opa(dot, 0) == (i == expected ? LV_OPA_COVER : LV_OPA_50));
+    }
+    if (expected >= MAX_LOADPOINTS) {
+      const bool second = expected == MAX_LOADPOINTS + 1;
+      assert(visibleLabel(screen, second ? "Verbrauch jetzt" : "Erzeugung jetzt"));
+      const auto* label = visibleLabel(screen, second ? "AKKU" : "VERBRAUCH");
+      assert(label);
+      const auto tile = boundsOf(lv_obj_get_parent(label));
+      assert(tile.y2 < row.y1 && tile.x1 >= 0 && tile.x2 < 480);
+    }
+  };
+  auto swipe = [&](int direction, int expected) {
+    swipeDirection = 0;
+    point = {240, 150};
+    touch(true, 60);
+    point.x -= direction * 105;
+    touch(true, 60);
+    touch(false, 100);
+    // The UI bounces at the ends instead of calling the page-change callback.
+    assert(swipeDirection == (expected == view.page ? 0 : direction));
+    DisplayPage page;
+    const auto before = order.at(view.page);
+    if (swipeDirection && order.swipe(before.loadpoint, before.solar, swipeDirection, page))
+      view.page = order.index(page.loadpoint, page.solar);
+    assert(view.page == expected);
+    render(expected);
+  };
+  render(0);
+  swipe(-1, 0);
+  for (int i = 1; i < order.count(); ++i) swipe(1, i);
+  swipe(1, order.count() - 1);
+  for (int i = order.count() - 2; i >= 0; --i) swipe(-1, i);
 }
 
 static void testChargingSettings() {
@@ -430,6 +499,7 @@ int main() {
             [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
   testEnergyFlowOrder();
   testLoadpointLayout();
+  testSolarSwipeLayout();
   testChargingSettings();
   testDecoAsk();
 

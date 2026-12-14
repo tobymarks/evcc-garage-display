@@ -453,7 +453,7 @@ static void task(void*) {
       poll();
     }
     // Stundenwerte nur, wenn die Solarseite eingeschaltet ist; wird sie es später, sofort
-    if (!settings::get().solarPage) {
+    if (!settings::get().solarViews.enabled) {
       nextSolar = 0;
     } else if (WiFi.status() == WL_CONNECTED && (nextSolar == 0 || (int32_t)(millis() - nextSolar) >= 0)) {
       nextSolar = (millis() + (fetchSolar() ? SOLAR_INTERVAL_MS : SOLAR_RETRY_MS)) | 1;

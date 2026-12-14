@@ -57,6 +57,8 @@ jobs:
           "$build/screen-schedule"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/season.cpp -o "$build/season"
           "$build/season"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/solar_views.cpp -o "$build/solar-views"
+          "$build/solar-views"
           # Diese Tests kommen mit den jeweiligen Display-PRs hinzu.
           if [[ -f tests/backlight.cpp ]]; then
             c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/backlight.cpp -o "$build/backlight"

@@ -61,6 +61,12 @@ echte Bild vom Display. Was evcc nicht liefert, ist dort nicht wählbar. Der Üb
 Ladepunktseite ohne Fahrzeug: Einspeisung und, sobald der Hausakku seinen Vorrang erreicht hat, auch seine
 Ladeleistung – für ein Display im Haus: Lohnt es sich gerade, die Spülmaschine einzuschalten?
 
+Unter `/settings` lässt sich mit **„Zweite Solarseite anzeigen“** eine zweite Ansicht einschalten (ab Werk aus).
+Sie folgt beim Wischen direkt auf die erste. Große Zahl, Diagramm und Kacheln werden separat eingerichtet;
+die PV-Nennleistung (kWp) aus dem ersten Editor gilt für beide. Die bisherige Startseite bleibt unverändert,
+und zwischen den Solaransichten wird nicht automatisch gewechselt. Beim Ausschalten der ersten Ansicht
+werden beide ausgeblendet, ohne ihre Einstellungen zu löschen.
+
 Mit der **Solarseite als Startseite** startet das Display dort, springt nicht
 zum Ladepunkt und behält bei Bildschirm-Timeout „nie“ die gewählte Seite bei. Die Balken unter den einzelnen
 Anlagen zeigen standardmäßig deren Leistung im Verhältnis zur gerade stärksten Anlage. Unter „Solarseite einrichten“
