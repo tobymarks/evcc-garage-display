@@ -1856,3 +1856,35 @@ esp-web-install-button {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.references {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 32px 48px;
+}
+
+.references article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border-top: 1px solid #e4e4ec;
+  padding-top: 22px;
+}
+
+.references h3 {
+  font-size: clamp(21px, 2.2vw, 26px);
+  line-height: 1.2;
+}
+
+.references p {
+  margin: 12px 0 18px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.references a {
+  margin-top: auto;
+  color: var(--green-text);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
