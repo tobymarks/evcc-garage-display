@@ -4,8 +4,17 @@
 #include <WiFi.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
+#include <esp_idf_version.h>
 #include <esp_lcd_panel_ops.h>
+#ifdef GARAGE_WAVESHARE_P4_86
+#include <esp_lcd_mipi_dsi.h>
+#include <esp_lcd_panel_io.h>
+#include <esp_ldo_regulator.h>
+
+#include "jd9365_720_720.h"
+#else
 #include <esp_lcd_panel_rgb.h>
+#endif
 #include <lvgl.h>
 
 #include "board.h"
@@ -22,6 +31,71 @@ static volatile bool sleeping = false;
 static volatile bool wakeRequested = false;
 static bool swallowTouch = false;
 static uint32_t lastTouch = 0;
+
+#ifdef GARAGE_WAVESHARE_P4_86
+
+static void initPanel() {
+  // The PHY supply, controller reset and 8904ANT timing match the Waveshare BSP.
+  esp_ldo_channel_handle_t ldo = nullptr;
+  esp_ldo_channel_config_t supply{};
+  supply.chan_id = 3;
+  supply.voltage_mv = 2500;
+  ESP_ERROR_CHECK(esp_ldo_acquire_channel(&supply, &ldo));
+
+  esp_lcd_dsi_bus_handle_t bus = nullptr;
+  esp_lcd_dsi_bus_config_t link{};
+  link.num_data_lanes = 2;
+  link.lane_bit_rate_mbps = 480;
+  ESP_ERROR_CHECK(esp_lcd_new_dsi_bus(&link, &bus));
+
+  esp_lcd_panel_io_handle_t io = nullptr;
+  esp_lcd_dbi_io_config_t dbi{};
+  dbi.lcd_cmd_bits = 8;
+  dbi.lcd_param_bits = 8;
+  ESP_ERROR_CHECK(esp_lcd_new_panel_io_dbi(bus, &dbi, &io));
+
+  esp_lcd_dpi_panel_config_t dpi{};
+  dpi.dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT;
+  dpi.dpi_clock_freq_mhz = 240.0f / 7.0f;
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+  dpi.in_color_format = LCD_COLOR_FMT_RGB565;
+#else
+  dpi.pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565;
+#endif
+  dpi.num_fbs = 1;
+  dpi.video_timing.h_size = LCD_WIDTH;
+  dpi.video_timing.v_size = LCD_HEIGHT;
+  dpi.video_timing.hsync_pulse_width = 24;
+  dpi.video_timing.hsync_back_porch = 30;
+  dpi.video_timing.hsync_front_porch = 30;
+  dpi.video_timing.vsync_pulse_width = 2;
+  dpi.video_timing.vsync_back_porch = 16;
+  dpi.video_timing.vsync_front_porch = 12;
+  // Leave DMA2D disabled so draw_bitmap has copied the pixels on return.
+  ESP_ERROR_CHECK(esp_lcd_new_panel_dpi(bus, &dpi, &panel));
+
+  pinMode(PIN_LCD_RESET, OUTPUT);
+  digitalWrite(PIN_LCD_RESET, HIGH);
+  delay(5);
+  digitalWrite(PIN_LCD_RESET, LOW);
+  delay(10);
+  digitalWrite(PIN_LCD_RESET, HIGH);
+  delay(120);
+  ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+
+  for (const auto& entry : JD9365_INIT) {
+    ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(io, entry.command, &entry.value, 1));
+    if (entry.delayMs) delay(entry.delayMs);
+  }
+  const uint8_t pixelFormat = 0x55;
+  ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(io, 0x3A, &pixelFormat, 1));
+}
+
+static esp_err_t getFrameBuffer(void** frame) {
+  return esp_lcd_dpi_panel_get_frame_buffer(panel, 1, frame);
+}
+
+#else
 
 // ---------- ST7701S-Initialisierung (3-Draht-SPI, 9 Bit: D/C + 8 Datenbits) ----------
 
@@ -115,25 +189,41 @@ static void initRgbPanel() {
   cfg.timings.vsync_back_porch = LCD_VSYNC_BACK;
   cfg.timings.vsync_front_porch = LCD_VSYNC_FRONT;
   cfg.data_width = 16;
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+  cfg.in_color_format = LCD_COLOR_FMT_RGB565;
+  cfg.out_color_format = LCD_COLOR_FMT_RGB565;
+#else
   cfg.bits_per_pixel = 16;
+#endif
   cfg.num_fbs = 1;
   // Zwei Zwischenpuffer im internen RAM: Die DMA liest daraus statt direkt aus dem PSRAM.
   // Das entkoppelt die Bildausgabe von PSRAM-Last (WLAN) – die Ursache fürs Verschieben.
   cfg.bounce_buffer_size_px = LCD_WIDTH * 10;
   cfg.dma_burst_size = 64;
-  cfg.hsync_gpio_num = PIN_LCD_HSYNC;
-  cfg.vsync_gpio_num = PIN_LCD_VSYNC;
-  cfg.de_gpio_num = PIN_LCD_DE;
-  cfg.pclk_gpio_num = PIN_LCD_PCLK;
-  cfg.disp_gpio_num = -1;
+  cfg.hsync_gpio_num = static_cast<gpio_num_t>(PIN_LCD_HSYNC);
+  cfg.vsync_gpio_num = static_cast<gpio_num_t>(PIN_LCD_VSYNC);
+  cfg.de_gpio_num = static_cast<gpio_num_t>(PIN_LCD_DE);
+  cfg.pclk_gpio_num = static_cast<gpio_num_t>(PIN_LCD_PCLK);
+  cfg.disp_gpio_num = static_cast<gpio_num_t>(-1);
   const int data[16] = LCD_DATA_PINS;
-  for (int i = 0; i < 16; i++) cfg.data_gpio_nums[i] = data[i];
+  for (int i = 0; i < 16; i++) cfg.data_gpio_nums[i] = static_cast<gpio_num_t>(data[i]);
   cfg.flags.fb_in_psram = 1;
 
   ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&cfg, &panel));
   ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
   ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
 }
+
+static void initPanel() {
+  initST7701();
+  initRgbPanel();
+}
+
+static esp_err_t getFrameBuffer(void** frame) {
+  return esp_lcd_rgb_panel_get_frame_buffer(panel, 1, frame);
+}
+
+#endif
 
 // ---------- Touch GT911 ----------
 
@@ -161,6 +251,13 @@ static void gtWrite(uint16_t reg, uint8_t value) {
 }
 
 static void initTouch() {
+#ifdef GARAGE_WAVESHARE_P4_86
+  pinMode(PIN_TOUCH_RESET, OUTPUT);
+  digitalWrite(PIN_TOUCH_RESET, LOW);
+  delay(10);
+  digitalWrite(PIN_TOUCH_RESET, HIGH);
+  delay(55);
+#endif
   Wire.begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, 400000);
   for (uint8_t addr : {0x5D, 0x14}) {
     Wire.beginTransmission(addr);
@@ -297,13 +394,15 @@ void display::begin(uint8_t rot, uint32_t hz) {
   if (ledcAttach(PIN_LCD_BACKLIGHT, hz, backlightBits)) {
     backlightFreq = hz;  // ledcReadFreq() liefert 0, solange die Beleuchtung aus ist
   } else {  // gespeicherte Taktung lässt sich nicht einstellen: Werkswert
-    backlightBits = 8;
-    ledcAttach(PIN_LCD_BACKLIGHT, LCD_BACKLIGHT_HZ, 8);
+    backlightBits = bitsFor(LCD_BACKLIGHT_HZ);
+    ledcAttach(PIN_LCD_BACKLIGHT, LCD_BACKLIGHT_HZ, backlightBits);
   }
+#ifdef GARAGE_WAVESHARE_P4_86
+  ledcOutputInvert(PIN_LCD_BACKLIGHT, true);
+#endif
   ledcWrite(PIN_LCD_BACKLIGHT, 0);
 
-  initST7701();
-  initRgbPanel();
+  initPanel();
   initTouch();
 
   lv_init();
@@ -379,13 +478,13 @@ static void put32(uint8_t* p, uint32_t v) {
 
 void display::sendScreenshot(WebServer& server) {
   void* fb = nullptr;
-  if (esp_lcd_rgb_panel_get_frame_buffer(panel, 1, &fb) != ESP_OK || !fb) {
+  if (getFrameBuffer(&fb) != ESP_OK || !fb) {
     server.send(500, "text/plain", "kein Framebuffer\n");
     return;
   }
   const uint16_t* pixels = static_cast<const uint16_t*>(fb);
   const int w = LCD_WIDTH, h = LCD_HEIGHT;
-  const uint32_t rowBytes = w * 3;  // 1440 – durch 4 teilbar, kein Padding nötig
+  const uint32_t rowBytes = w * 3;  // Beide Displaybreiten benötigen kein BMP-Padding.
 
   uint8_t hdr[54] = {'B', 'M'};
   put32(hdr + 2, sizeof(hdr) + rowBytes * h);
