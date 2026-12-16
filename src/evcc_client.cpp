@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "co2_state.h"
+#include "phase_state.h"
 #include "settings.h"
 
 static SemaphoreHandle_t lock;
@@ -22,6 +23,11 @@ struct Co2Request {
   int value;
   uint32_t requestedMs;
 };
+struct PhasesRequest {
+  int before;
+  int value;
+  uint32_t requestedMs;
+};
 // Je Art und Ladepunkt nur der zuletzt angefragte Befehl
 struct Slot {
   uint32_t wantedId = 0;  // 0 = nichts zu tun
@@ -31,6 +37,7 @@ struct Slot {
   bool limitEnergy = false;  // Limit in kWh statt in Prozent
   float limit = 0;
   Co2Request co2{};
+  PhasesRequest phases{};
   CommandStatus done;
 };
 static Slot slots[(int)Command::Count][MAX_LOADPOINTS];
@@ -95,6 +102,7 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.chargedEnergy = lp["chargedEnergy"] | 0.0f;
   s.chargeDuration = (uint32_t)(lp["chargeDuration"] | 0.0f);
   s.phasesActive = lp["phasesActive"] | 0;
+  s.phaseSelection = phases::parse(lp);
   s.sessionSolarPct = lp["sessionSolarPercentage"] | 0.0f;
   s.greenShare = root["green"] | -1.0f;
   s.vehicleSoc = lp["vehicleSoc"] | 0.0f;
@@ -409,6 +417,17 @@ static bool setCo2(uint8_t index, Co2Request request) {
          post(index, path) == HTTP_CODE_OK;
 }
 
+static bool setPhases(uint8_t index, PhasesRequest request) {
+  // Für genau diesen Ladepunkt Fähigkeit und unveränderte Einstellung erneut prüfen.
+  if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
+      millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS)
+    return false;
+  const EvccState& s = shared[index];  // nur dieser Task schreibt shared
+  char path[16];
+  return s.valid && phases::prepareWrite(path, sizeof(path), s.phaseSelection, request.before, request.value) &&
+         post(index, path) == HTTP_CODE_OK;
+}
+
 static void task(void*) {
   uint32_t lastPoll = 0;
   uint32_t nextSolar = 0;  // 0 = beim nächsten Durchlauf
@@ -425,6 +444,7 @@ static void task(void*) {
         const bool limitEnergy = slot.limitEnergy;
         const float limit = slot.limit;
         const Co2Request co2 = slot.co2;
+        const PhasesRequest phases = slot.phases;
         slot.wantedId = 0;
         xSemaphoreGive(lock);
         if (!id) continue;
@@ -437,6 +457,7 @@ static void task(void*) {
             case Command::Vehicle: ok = setVehicle(i, vehicle); break;
             case Command::Limit: ok = setLimit(i, limitEnergy, limit); break;
             case Command::Co2: ok = setCo2(i, co2); break;
+            case Command::Phases: ok = setPhases(i, phases); break;
             default: break;
           }
           lastPoll = 0;  // sofort neuen Zustand holen
@@ -484,7 +505,7 @@ void evcc::begin() {
            "chargeDuration,phasesActive,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
            "limitSoc:(.effectiveLimitSoc // .limitSoc),vehicleLimitSoc,limitEnergy,pvAction,pvRemaining,"
            "planActive,smartCostActive,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
-           "chargerPhases1p3p,chargerFeatureHeating} + "
+           "chargerPhases1p3p,chargerSinglePhase,chargerFeatureHeating} + "
            "with_entries(select(.key==\"smartCostLimit\" or .key==\"optimizerControlled\")) else null end],"
            "smartCostType,smartCostAvailable,green:.greenShareLoadpoints,pv:.pvPower,home:.homePower,"
            "bat:((try (if (.battery.devices|length)>0 then .battery.soc else null end) catch null) // .batterySoc),"
@@ -563,6 +584,12 @@ uint32_t evcc::requestCo2(uint8_t index, double before, int value) {
   const Co2Request change{before, value, millis()};
   return request(Command::Co2, index, [](Slot& s, const void* v) { s.co2 = *static_cast<const Co2Request*>(v); },
                  &change);
+}
+
+uint32_t evcc::requestPhases(uint8_t index, int before, int value) {
+  const PhasesRequest change{before, value, millis()};
+  return request(Command::Phases, index,
+                 [](Slot& s, const void* v) { s.phases = *static_cast<const PhasesRequest*>(v); }, &change);
 }
 
 CommandStatus evcc::status(Command command, uint8_t index) {

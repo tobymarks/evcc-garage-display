@@ -53,6 +53,8 @@ jobs:
           "$build/pv-scaling"
           c++ -std=c++11 -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/co2_limit.cpp -o "$build/co2-limit"
           "$build/co2-limit"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/phase_selection.cpp -o "$build/phase-selection"
+          "$build/phase-selection"
           c++ -std=c++11 -Isrc tests/screen_schedule.cpp -o "$build/screen-schedule"
           "$build/screen-schedule"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/season.cpp -o "$build/season"

@@ -13,6 +13,7 @@ struct UiView {
   char clock[6] = "";
   char lastUpdate[6] = "";              // Uhrzeit der letzten evcc-Daten
   uint8_t page = 0;                     // angezeigter Ladepunkt
+  uint8_t loadpoint = 0;                // Index in den Einstellungen, ohne Solarseite
   uint8_t pageCount = 1;                // > 1: Punkte unten, wischen zum Wechseln
   bool boostButton = false;             // Akku-Anzeige schaltet Battery Boost (Einstellung)
   int8_t pendingBoost = -1;             // angefragter Boost (0/1), bis evcc ihn bestätigt
@@ -25,6 +26,7 @@ struct UiView {
   float pendingLimit = -1;              // angefragtes Ladelimit (% bzw. kWh), bis evcc es bestätigt; -1 = keins
   bool co2Button = false;
   bool pendingCo2 = false;
+  bool pendingPhases = false;
   // Auf der Solarseite liefert state nur die Hausdaten
   bool solar = false;
   uint8_t solarBig = 0;                 // Bausteine der Solarseite (Einstellung): SOLAR_BIG_…, SOLAR_MID_…, SOLAR_TILE_…
@@ -42,9 +44,11 @@ using SwipeCallback = void (*)(int delta);  // +1 = nächster, -1 = vorheriger L
 // Ladelimit gewählt: in Prozent oder (energy) als Energie dieser Ladung in kWh, 0 = kein Limit
 using LimitCallback = void (*)(bool energy, float value);
 using Co2Callback = void (*)(double before, int value);
+using PhasesCallback = void (*)(uint8_t loadpoint, int before, int value);
 
 void begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost = nullptr,
-           Callback onVehicle = nullptr, LimitCallback onLimit = nullptr, Co2Callback onCo2 = nullptr);
+           Callback onVehicle = nullptr, LimitCallback onLimit = nullptr, Co2Callback onCo2 = nullptr,
+           PhasesCallback onPhases = nullptr);
 // Auswahl des Ladelimits öffnen bzw. schließen (öffnet sich sonst per Antippen des Limits)
 void showLimitPicker(bool show);
 void setNight(bool night);
