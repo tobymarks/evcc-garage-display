@@ -124,6 +124,103 @@ static lv_obj_t* findPageDots(lv_obj_t* screen) {
   return nullptr;
 }
 
+static int boostCalls, vehicleCalls;
+
+static void testLoadpointOverview() {
+  UiView view;
+  view.page = 3;
+  view.pageCount = 4;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.state.valid = view.state.connected = view.state.charging = true;
+  view.state.mode = ChargeMode::Smart;
+  view.state.batterySoc = 50;
+  view.boostButton = view.limitButton = view.co2Button = view.hasVehicles = true;
+  auto* screen = lv_screen_active();
+  ui::render(view);
+  touch(false, 300);
+  aimAt(visibleLabel(screen, "Schnell"));
+  touch(true, 100);  // switch pages while a mode press is in progress
+  const int selections = selectionCount, boosts = boostCalls, vehicles = vehicleCalls;
+  const int limits = limitCalls, co2 = co2Calls;
+  view.overview = true;
+  view.overviewRows[0] = {"Parkplatz neben der Einfahrt", 4, overview::Status::Charging, true, 7200};
+  view.overviewRows[1] = {"Garage", 1, overview::Status::Connected, true, 0};
+  ui::render(view);
+  touch(true, 3200);
+  touch(false, 300);
+  assert(visibleLabel(screen, "Ladepunkte"));
+  assert(!visibleLabel(screen, "Schnell"));
+  for (bool night : {false, true}) {
+    ui::setNight(night);
+    lv_obj_update_layout(screen);
+    auto* firstCard = lv_obj_get_parent(visibleLabel(screen, "Lädt"));
+    auto* a = lv_obj_get_child(firstCard, 0);
+    assert(!strncmp(lv_label_get_text(a), "Parkplatz", 9));
+    auto* b = visibleLabel(screen, "Garage");
+    const auto first = boundsOf(lv_obj_get_parent(a));
+    const auto second = boundsOf(lv_obj_get_parent(b));
+    for (Lang language : {Lang::De, Lang::En}) {
+      lang::set(language);
+      ui::render(view);
+      lv_obj_update_layout(screen);
+      const char* text = language == Lang::De ? "Leistung: zuletzt von evcc gemeldet"
+                                             : "Power: last reported by evcc";
+      auto* caption = visibleLabel(screen, text);
+      assert(caption && "The power values need a visible evcc provenance label");
+      const auto box = boundsOf(caption);
+      const auto body = boundsOf(lv_obj_get_parent(caption));
+      assert(box.x1 >= body.x1 && box.x2 <= body.x2 && box.y1 >= body.y1 && box.y2 < first.y1);
+      assert(visibleLabel(screen, language == Lang::De ? "7,2 kW" : "7.2 kW"));
+    }
+    lang::set(Lang::De);
+    ui::render(view);
+    assert(first.y2 < second.y1 && second.y2 < boundsOf(findPageDots(screen)).y1);
+    for (const char* text : {"Lädt", "7,2 kW", "Angesteckt", "0 W"}) {
+      auto* label = visibleLabel(screen, text);
+      const auto box = boundsOf(label), parent = boundsOf(lv_obj_get_parent(label));
+      assert(box.x1 > parent.x1 && box.x2 < parent.x2 && box.y1 >= parent.y1 && box.y2 <= parent.y2);
+      tap(label);
+    }
+    assert(boundsOf(a).x2 < boundsOf(visibleLabel(screen, "7,2 kW")).x1);
+    ui::showLimitPicker(true);
+    assert(!visibleLabel(screen, "Ladelimit"));
+  }
+  assert(selectionCount == selections && boostCalls == boosts && vehicleCalls == vehicles &&
+         limitCalls == limits && co2Calls == co2);
+  swipeDirection = 0;
+  point = {220, 220};
+  touch(true, 100);
+  point.x += 120;
+  touch(true, 100);
+  touch(false, 100);
+  assert(swipeDirection == -1);
+  swipeDirection = 0;
+  point = {220, 220};
+  touch(true, 100);
+  point.x -= 120;
+  touch(true, 100);
+  touch(false, 300);
+  assert(swipeDirection == 0);  // the overview is the last page
+  view.overviewRows[0].status = overview::Status::Stale;
+  view.overviewRows[0].hasPower = false;
+  ui::render(view);
+  assert(visibleLabel(screen, "Daten veraltet") && !visibleLabel(screen, "7,2 kW"));
+  assert(visibleLabel(screen, "Angesteckt") && visibleLabel(screen, "0 W"));
+  view.overviewRows[1] = {};
+  view.overviewRows[1].number = 1;
+  ui::render(view);
+  assert(visibleLabel(screen, "Daten veraltet") && visibleLabel(screen, "Keine Daten"));
+  assert(visibleLabel(screen, "Ladepunkt 1"));
+  assert(!visibleLabel(screen, "7,2 kW") && !visibleLabel(screen, "0 W"));
+  view.overview = false;
+  --view.page;
+  ui::render(view);
+  touch(false, 300);
+  assert(visibleLabel(screen, "Schnell") && !visibleLabel(screen, "Ladepunkte"));
+  ui::setNight(false);
+}
+
 static void testLoadpointLayout() {
   UiView view;
   view.wifiConnected = true;
@@ -494,10 +591,11 @@ int main() {
   lv_indev_set_read_cb(input, readTouch);
   lv_indev_set_long_press_time(input, SETTINGS_LONG_PRESS_MS);
   ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] {},
-            [](int direction) { swipeDirection = direction; }, nullptr, nullptr,
+            [](int direction) { swipeDirection = direction; }, [] { ++boostCalls; }, [] { ++vehicleCalls; },
             [](bool energy, float value) { ++limitCalls; limitEnergy = energy; requestedLimit = value; },
             [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
   testEnergyFlowOrder();
+  testLoadpointOverview();
   testLoadpointLayout();
   testSolarSwipeLayout();
   testChargingSettings();

@@ -59,6 +59,8 @@ jobs:
           "$build/season"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/solar_views.cpp -o "$build/solar-views"
           "$build/solar-views"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc -Itools/sim/stub -I.pio/libdeps/panel/ArduinoJson/src tests/loadpoint_overview.cpp -o "$build/loadpoint-overview"
+          "$build/loadpoint-overview"
           # Diese Tests kommen mit den jeweiligen Display-PRs hinzu.
           if [[ -f tests/backlight.cpp ]]; then
             c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/backlight.cpp -o "$build/backlight"
