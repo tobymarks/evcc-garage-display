@@ -2,12 +2,15 @@
 
 #include "evcc_client.h"
 #include "config.h"
+#include "loadpoint_overview.h"
 
 struct UiView {
   EvccState state;
   bool wifiConnected = false;
   bool stale = true;                    // keine aktuellen Daten von evcc
   bool readOnly = false;                // Vorschau, keine reale Bedienung
+  bool overview = false;
+  overview::Row overviewRows[overview::ROWS];
   ChargeMode pendingMode = ChargeMode::None;
   const char* flash = nullptr;          // kurzzeitige Fehlermeldung
   char clock[6] = "";

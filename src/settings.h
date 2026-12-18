@@ -28,6 +28,7 @@ struct Settings {
   bool chargeLimit;          // Ladelimit neben der Fahrzeugzeile anzeigen und per Antippen einstellen
   uint8_t loadpointTile[3];  // Kacheln bei angestecktem Fahrzeug, von links nach rechts
   SolarSettings solarViews;
+  bool loadpointOverview = false;
   pv::Peaks solarPeaks = {}; // optionale Nennleistung je evcc-Zähler, gemeinsam für beide Solarseiten
   uint32_t backlightHz;      // Taktung der Hintergrundbeleuchtung ab dem Start: Schalter „Dimmen mit langsamer Taktung“ oder /backlight?hz=…&save=1 (#21)
   uint8_t language;          // Sprache der Oberfläche, siehe Lang in lang.h; ein Wechsel wirkt nach dem Neustart

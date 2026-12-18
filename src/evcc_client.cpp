@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "co2_state.h"
+#include "loadpoint_overview.h"
 #include "settings.h"
 
 static SemaphoreHandle_t lock;
@@ -88,9 +89,7 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.updatedMs = millis();
   strlcpy(s.title, lp["title"] | "Ladepunkt", sizeof(s.title));
   s.mode = deriveMode(lp["mode"] | "", lp["alwaysCharge"] | "");
-  s.chargePower = lp["chargePower"] | 0.0f;
-  s.charging = lp["charging"] | false;
-  s.connected = lp["connected"] | false;
+  overview::readReportedState(lp, s);
   s.heating = lp["chargerFeatureHeating"] | false;
   s.chargedEnergy = lp["chargedEnergy"] | 0.0f;
   s.chargeDuration = (uint32_t)(lp["chargeDuration"] | 0.0f);
@@ -505,6 +504,7 @@ void evcc::begin() {
 }
 
 uint8_t evcc::count() { return lpCount; }
+uint8_t evcc::loadpointNumber(uint8_t index) { return index < lpCount ? lpNumber[index] : 0; }
 
 bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar) {
   xSemaphoreTake(lock, portMAX_DELAY);

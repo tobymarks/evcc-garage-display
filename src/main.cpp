@@ -60,6 +60,7 @@ static uint8_t current = 0;  // angezeigter Ladepunkt (Position in den Einstellu
 static EvccVehicles vehicles;  // in evcc angelegte Fahrzeuge
 static EvccSolar solar;          // Stundenwerte und Anlagen für die Solarseite
 static SolarView solarShown = SolarView::None;
+static bool overviewShown = false;
 // Ist die Solarseite die Startseite, kehrt das Display so lange nach der letzten Berührung zu ihr zurück
 static constexpr uint32_t SOLAR_RETURN_MS = 120000;
 // Angefragte Änderung (Modus, Boost, Fahrzeug), bis evcc sie bestätigt
@@ -190,6 +191,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!vehicleSwitch.isEmpty()) s.vehicleSwitch = vehicleSwitch.toInt() != 0;
   const String solarPage = value("solar");
   if (!solarPage.isEmpty()) s.solarViews.enabled = solarPage.toInt() != 0;
+  const String twoLoadpoints = value(overview::SETTINGS_KEY);
+  if (!twoLoadpoints.isEmpty()) s.loadpointOverview = twoLoadpoints.toInt() != 0;
   const String secondSolarPage = value("solar2");
   if (!secondSolarPage.isEmpty()) s.solarViews.secondEnabled = secondSolarPage.toInt() != 0;
   const String startPage = value("startpage"), solarPosition = value("solarpos");
@@ -316,7 +319,7 @@ static void startPending(Command command, uint8_t index, uint32_t id) {
 
 static void onModeSelected(ChargeMode mode) {
   lastActivity = millis();
-  if (previewActive()) return;  // die Vorschau zeigt nicht den echten Ladepunkt
+  if (previewActive() || overviewShown) return;
   const bool changingMode = pending(Command::Mode, current).active;
   const EvccState& state = states[current];
   if (mode == ChargeMode::Off &&
@@ -332,7 +335,7 @@ static void onModeSelected(ChargeMode mode) {
 // Antippen der Akku-Anzeige: Battery Boost umschalten
 static void onBoostTapped() {
   lastActivity = millis();
-  if (previewActive()) return;
+  if (previewActive() || overviewShown) return;
   const bool shown = pending(Command::Boost, current).active ? boostTarget[current] : states[current].batteryBoost;
   boostTarget[current] = !shown;
   startPending(Command::Boost, current, evcc::requestBoost(current, !shown));
@@ -343,7 +346,7 @@ static void onBoostTapped() {
 // Durchtippen kurz jedes Fahrzeug dazwischen zugewiesen.
 static void onVehicleTapped() {
   lastActivity = millis();
-  if (previewActive()) return;
+  if (previewActive() || overviewShown) return;
   const EvccState& st = states[current];
   if (!settings::get().vehicleSwitch || !st.valid || !st.connected || st.heating) return;
   const bool wasPending = pending(Command::Vehicle, current).active;
@@ -370,7 +373,7 @@ static void onVehicleTapped() {
 // Ladelimit in der Auswahl gewählt
 static void onLimitSelected(bool energy, float value) {
   lastActivity = millis();
-  if (previewActive()) return;
+  if (previewActive() || overviewShown) return;
   const EvccState& st = states[current];
   if (!settings::get().chargeLimit || !st.valid || !st.connected || st.heating) return;
   limitTarget[current] = value;
@@ -381,7 +384,7 @@ static void onLimitSelected(bool energy, float value) {
 static void onCo2Selected(double before, int value) {
   lastActivity = millis();
   const EvccState& st = states[current];
-  if (previewActive() || solarShown != SolarView::None || !st.valid || !st.co2Limit.supported ||
+  if (previewActive() || overviewShown || solarShown != SolarView::None || !st.valid || !st.co2Limit.supported ||
       millis() - st.updatedMs > STALE_AFTER_MS || pending(Command::Mode, current).active ||
       pending(Command::Co2, current).active || st.co2Limit.value != before || before == value)
     return;
@@ -390,9 +393,10 @@ static void onCo2Selected(double before, int value) {
 }
 
 static void showLoadpoint(uint8_t index) {
-  if (index >= evcc::count() || (index == current && solarShown == SolarView::None)) return;
+  if (index >= evcc::count() || (index == current && solarShown == SolarView::None && !overviewShown)) return;
   current = index;
   solarShown = SolarView::None;
+  overviewShown = false;
   flashMsg = nullptr;  // Fehlermeldungen gehören zum vorher gezeigten Ladepunkt
   dirty = true;
 }
@@ -407,21 +411,25 @@ static void showStartPage() {
   for (uint8_t i = 0; i < s.loadpointCount; ++i)
     if (s.loadpoints[i] == s.solarViews.startPage) index = i;
   const SolarView solar = s.solarViews.homeSolarView();
-  if (solarShown == solar && (solar != SolarView::None || current == index)) return;
+  if (!overviewShown && solarShown == solar && (solar != SolarView::None || current == index)) return;
+  overviewShown = false;
   solarShown = solar;
   current = index;
   flashMsg = nullptr;
   dirty = true;
 }
 
-static PageOrder pageOrder(SolarView preview = SolarView::None) {
-  const SolarSettings& s = settings::get().solarViews;
+static PageOrder pageOrder(SolarView preview = SolarView::None, bool includeOverview = true) {
+  const Settings& st = settings::get();
+  const SolarSettings& s = st.solarViews;
   return PageOrder(evcc::count(), s.position, s.enabled || preview != SolarView::None,
-                   (s.enabled && s.secondEnabled) || preview == SolarView::Secondary);
+                   (s.enabled && s.secondEnabled) || preview == SolarView::Secondary,
+                   includeOverview && st.loadpointOverview && st.loadpointCount == overview::ROWS);
 }
 
 static void showSolar(SolarView view) {
   solarShown = view;
+  overviewShown = false;
   flashMsg = nullptr;
   dirty = true;
 }
@@ -429,8 +437,13 @@ static void showSolar(SolarView view) {
 static void onSwipe(int delta) {
   lastActivity = millis();
   DisplayPage page;
-  if (!pageOrder().swipe(current, solarShown, delta, page)) return;
-  if (page.solar != SolarView::None) showSolar(page.solar);
+  if (!pageOrder().swipe(current, solarShown, delta, page, overviewShown)) return;
+  if (page.overview) {
+    overviewShown = true;
+    solarShown = SolarView::None;
+    flashMsg = nullptr;
+    dirty = true;
+  } else if (page.solar != SolarView::None) showSolar(page.solar);
   else showLoadpoint(page.loadpoint);
 }
 
@@ -581,10 +594,12 @@ static const char* checkPending(Command command, uint8_t i, bool reached, const 
 static void updateState() {
   static bool lastConnected[MAX_LOADPOINTS], lastCharging[MAX_LOADPOINTS], stateKnown[MAX_LOADPOINTS];
   static bool lastWifi = false, lastStale = true;
+  static uint8_t lastOverviewStale = 0;
   static char lastClock[6] = "";
 
   if (evcc::latest(states, vehicles, solar)) dirty = true;
   const PageOrder order = pageOrder();
+  if (overviewShown && !order.hasOverview()) showStartPage();
   if (!order.contains(solarShown)) {
     if (order.contains(SolarView::Primary)) showSolar(SolarView::Primary);
     else showStartPage();
@@ -672,7 +687,7 @@ static void updateState() {
     }
   }
   // Nicht wegspringen während der Bedienung, von der Solar-Startseite oder von der zweiten Solaransicht.
-  if (jumpTo >= 0 && !inUse && solarShown != SolarView::Secondary &&
+  if (jumpTo >= 0 && !inUse && !overviewShown && solarShown != SolarView::Secondary &&
       !(solarShown == SolarView::Primary && startsOnSolar())) showLoadpoint(jumpTo);
   if (flashMsg && (int32_t)(millis() - flashUntil) > 0) {
     flashMsg = nullptr;
@@ -681,7 +696,17 @@ static void updateState() {
 
   const EvccState& state = states[current];
   const bool wifi = WiFi.status() == WL_CONNECTED;
-  const bool stale = state.updatedMs == 0 || millis() - state.updatedMs > STALE_AFTER_MS;
+  const uint32_t nowMs = millis();
+  const bool stale = state.updatedMs == 0 || nowMs - state.updatedMs > STALE_AFTER_MS;
+  if (overviewShown) {
+    uint8_t mask = 0;
+    for (int i = 0; i < overview::ROWS; ++i)
+      if (overview::stale(states[i], wifi, nowMs)) mask |= 1U << i;
+    if (mask != lastOverviewStale) {
+      lastOverviewStale = mask;
+      dirty = true;
+    }
+  }
   if (wifi != lastWifi || stale != lastStale) {
     lastWifi = wifi;
     lastStale = stale;
@@ -716,6 +741,11 @@ static void updateState() {
     const SolarView shown = preview ? (previewSolar ? previewSolarView : SolarView::None) : solarShown;
     v.solar = shown != SolarView::None;
     v.readOnly = preview;
+    v.overview = !preview && overviewShown;
+    if (v.overview) {
+      for (int i = 0; i < overview::ROWS; ++i)
+        v.overviewRows[i] = overview::row(states[i], evcc::loadpointNumber(i), wifi, nowMs);
+    }
     v.solarData = example && previewSolar ? previewSolarData : solar;
     {
       const Settings& st = settings::get();
@@ -740,8 +770,8 @@ static void updateState() {
     v.co2Button = !preview;
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
-    const PageOrder order = pageOrder(preview ? shown : SolarView::None);
-    v.page = order.index(current, shown);
+    const PageOrder order = pageOrder(preview ? shown : SolarView::None, !preview);
+    v.page = order.index(current, shown, v.overview);
     v.pageCount = order.count();
     v.flash = flashMsg;
     strlcpy(v.clock, clock, sizeof(v.clock));
@@ -761,7 +791,7 @@ static void updateState() {
     }
     ui::render(v);
     // Ladebeginn am gezeigten Ladepunkt; in der Vorschau beim Wechsel in einen ladenden Beispielzustand
-    if (example ? previewFly : chargeStart == current && !v.solar) ui::chargeStarted();
+    if (example ? previewFly : chargeStart == current && !v.solar && !v.overview) ui::chargeStarted();
     previewFly = false;
     if (preview && previewAsk) {
       ui::closeDecoAsk();
@@ -1455,6 +1485,9 @@ static void handleSettings() {
     h += "</select>";
   }
   h += "</details>";
+
+  h += toggle(overview::SETTINGS_KEY, s.loadpointOverview, tr("Ladepunktübersicht anzeigen"),
+              tr("Bei genau zwei konfigurierten Ladepunkten als letzte Wischseite. Nur Anzeige, keine Steuerung."));
 
   h += String("<h2>") + tr("Solarseite") + "</h2>";
   h += toggle("solar", s.solarViews.enabled, tr("Solarseite anzeigen"),
