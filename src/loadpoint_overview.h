@@ -18,15 +18,12 @@ void writeEnabled(Preferences& prefs, bool enabled) { prefs.putBool(SETTINGS_KEY
 // Keep the detail view's defaults; the overview additionally needs to know what evcc actually sent.
 template <class Object>
 void readReportedState(const Object& lp, EvccState& s) {
-  const auto power = lp["chargePower"];
-  const auto charging = lp["charging"];
-  const auto connected = lp["connected"];
-  s.chargePower = power | 0.0f;
-  s.charging = charging | false;
-  s.connected = connected | false;
-  s.hasChargePower = power.template is<float>() && std::isfinite(s.chargePower);
-  s.hasCharging = charging.template is<bool>();
-  s.hasConnected = connected.template is<bool>();
+  s.chargePower = lp["chargePower"] | 0.0f;
+  s.charging = lp["charging"] | false;
+  s.connected = lp["connected"] | false;
+  s.hasChargePower = lp["chargePower"].template is<float>() && std::isfinite(s.chargePower);
+  s.hasCharging = lp["charging"].template is<bool>();
+  s.hasConnected = lp["connected"].template is<bool>();
 }
 
 enum class Status { Missing, Stale, Unknown, Off, Disconnected, Connected, Charging, Heating };
