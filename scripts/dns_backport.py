@@ -55,9 +55,9 @@ def register_backport(env):
             generated.write_bytes(fixed)
         matched = True
         print(f"E44: using Espressif NetworkManager.cpp with SHA-256 {FIXED_SHA256}")
-        return build_env.StaticObject(
-            target=node.get_abspath() + ".e44.o", source=str(generated)
-        )[0]
+        # Let PlatformIO create the object: its Arduino library path may pass
+        # this node through BuildSources rather than archive it directly.
+        return build_env.File(str(generated))
 
     def require_backport(target, source, env):
         # custom_sdkconfig first links a dummy ESP-IDF app to produce SDK
