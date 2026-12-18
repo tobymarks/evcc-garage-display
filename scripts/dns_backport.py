@@ -60,6 +60,10 @@ def register_backport(env):
         )[0]
 
     def require_backport(target, source, env):
+        # custom_sdkconfig first links a dummy ESP-IDF app to produce SDK
+        # libraries. The Network source substitution is for the final app.
+        if env.get("ARDUINO_LIB_COMPILE_FLAG") == "Build":
+            return
         if not matched:
             raise RuntimeError("E44: the corrected NetworkManager.cpp was not selected")
 
