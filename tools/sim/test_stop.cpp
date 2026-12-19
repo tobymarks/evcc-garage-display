@@ -4,6 +4,7 @@
 
 #include "icons.h"
 #include "lang.h"
+#include "preview.h"
 #include "solar_views.h"
 #include "ui.h"
 
@@ -124,7 +125,57 @@ static lv_obj_t* findPageDots(lv_obj_t* screen) {
   return nullptr;
 }
 
-static int boostCalls, vehicleCalls;
+static int boostCalls, vehicleCalls, settingsCalls;
+
+static void testLoadpointOverviewPreview() {
+  auto* screen = lv_screen_active();
+  UiView live;
+  live.wifiConnected = true;
+  live.state.valid = true;
+  strcpy(live.state.title, "Echter Ladepunkt");
+  ui::render(live);
+  assert(visibleLabel(screen, "Echter Ladepunkt"));
+
+  UiView demo;
+  assert(preview::renderOverview(preview::overviewScene("overview"), demo));
+  ui::render(demo);
+  touch(false, 300);
+  auto* title = visibleLabel(screen, "Ladepunkte (Vorschau)");
+  assert(title && !visibleLabel(screen, "Echter Ladepunkt"));
+  const int settings = settingsCalls;
+  aimAt(title);
+  touch(true, SETTINGS_LONG_PRESS_MS + 200);
+  touch(false, 100);
+  assert(settingsCalls == settings);
+  swipeDirection = 0;
+  point = {210, 220};
+  touch(true, 100);
+  point.x += 120;
+  touch(true, 100);
+  touch(false, 100);
+  assert(swipeDirection == 0);
+
+  for (bool night : {false, true}) {
+    ui::setNight(night);
+    ui::render(demo);
+    assert(visibleLabel(screen, "Ladepunkte (Vorschau)"));
+    assert(visibleLabel(screen, "7,2 kW") && visibleLabel(screen, "0 W"));
+    UiView missing;
+    assert(preview::renderOverview(preview::overviewScene("overviewmissing"), missing));
+    ui::render(missing);
+    assert(visibleLabel(screen, "Daten veraltet") && visibleLabel(screen, "Angesteckt"));
+    assert(!visibleLabel(screen, "7,2 kW") && !visibleLabel(screen, "0 W"));
+  }
+  ui::setNight(false);
+  ui::render(live);
+  touch(false, 300);
+  title = visibleLabel(screen, "Echter Ladepunkt");
+  assert(title && !visibleLabel(screen, "Ladepunkte (Vorschau)"));
+  aimAt(title);
+  touch(true, SETTINGS_LONG_PRESS_MS + 200);
+  touch(false, 100);
+  assert(settingsCalls == settings + 1);
+}
 
 static void testLoadpointOverview() {
   UiView view;
@@ -590,12 +641,13 @@ int main() {
   lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(input, readTouch);
   lv_indev_set_long_press_time(input, SETTINGS_LONG_PRESS_MS);
-  ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] {},
+  ui::begin([](ChargeMode mode) { selected = mode; ++selectionCount; }, [] { ++settingsCalls; },
             [](int direction) { swipeDirection = direction; }, [] { ++boostCalls; }, [] { ++vehicleCalls; },
             [](bool energy, float value) { ++limitCalls; limitEnergy = energy; requestedLimit = value; },
             [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
   testEnergyFlowOrder();
   testLoadpointOverview();
+  testLoadpointOverviewPreview();
   testLoadpointLayout();
   testSolarSwipeLayout();
   testChargingSettings();

@@ -321,7 +321,7 @@ static void onSegment(lv_event_t* e) {
 }
 
 static void onHeaderLongPress(lv_event_t*) {
-  if (settingsCb) settingsCb();
+  if (settingsCb && !(lastView.overview && lastView.readOnly)) settingsCb();
 }
 
 static void setTranslateX(void* o, int32_t v) {
@@ -2016,7 +2016,7 @@ void ui::render(const UiView& v) {
     closeAsk();
     setVisible(btnBattery, false);
     lv_obj_align_to(lblIcons, lblClock, LV_ALIGN_OUT_LEFT_BOTTOM, -10, 0);
-    setTitle(tr("Ladepunkte"), v.wifiConnected ? lblClock : lblIcons);
+    setTitle(v.readOnly ? tr("Ladepunkte (Vorschau)") : tr("Ladepunkte"), v.wifiConnected ? lblClock : lblIcons);
     renderOverview(v);
     return;
   }

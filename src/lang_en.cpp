@@ -177,6 +177,7 @@ static const lang::Pair PAIRS[] = {
     {"Die Firmware ist aktuell.", "The firmware is up to date."},
     {"Port", "Port"},
     {"Ladepunkte", "Charging points"},
+    {"Ladepunkte (Vorschau)", "Charging points (demo)"},
     {"Ladepunktübersicht anzeigen", "Show charging point overview"},
     {"Bei genau zwei konfigurierten Ladepunkten als letzte Wischseite. Nur Anzeige, keine Steuerung.",
      "With exactly two configured charging points, swipe to the last page. View only, no controls."},

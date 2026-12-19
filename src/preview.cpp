@@ -1,9 +1,40 @@
 #include "preview.h"
+#include "ui.h"
 
 #include <math.h>
 #include <string.h>
 
-const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold";
+const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing";
+
+preview::OverviewScene preview::overviewScene(const char* name) {
+  if (!strcmp(name, "overview")) return OverviewScene::Reported;
+  if (!strcmp(name, "overviewmissing")) return OverviewScene::MissingPower;
+  return OverviewScene::None;
+}
+
+bool preview::renderOverview(OverviewScene scene, UiView& view) {
+  if (scene == OverviewScene::None) return false;
+  const bool missing = scene == OverviewScene::MissingPower;
+  constexpr uint32_t now = STALE_AFTER_MS + 2;
+  view.overview = view.readOnly = view.wifiConnected = true;
+
+  // Nur lokale Beispieldaten, weder Abfrage noch Änderung der konfigurierten Ladepunkte.
+  EvccState sample;
+  sample.valid = sample.connected = sample.hasConnected = sample.hasCharging = true;
+  sample.charging = sample.hasChargePower = true;
+  sample.chargePower = 7200;
+  sample.updatedMs = missing ? 1 : now;
+  strcpy(sample.title, "Parkplatz neben der Einfahrt");
+  view.overviewRows[0] = overview::row(sample, 1, true, now);
+
+  sample.updatedMs = now;
+  sample.charging = false;
+  sample.hasChargePower = !missing;
+  sample.chargePower = 0;
+  strcpy(sample.title, "Carport");
+  view.overviewRows[1] = overview::row(sample, 2, true, now);
+  return true;
+}
 
 // Typisches Haus am Mittag: PV 6,2 kW, Haus 0,9 kW, Akku 78 % lädt mit 5 kW, 0,3 kW gehen ins Netz;
 // Smart braucht einphasig 1,4 kW. Beim Laden geht die Bilanz mit der Ladeleistung auf (Energiebalken).
