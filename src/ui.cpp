@@ -94,7 +94,6 @@ static constexpr int PLANT_GAP = 10;
 static int plantRowH() { return font_24.line_height + 5 + PLANT_TRACK_H; }  // Name und Wert, darunter der Balken
 static constexpr int CIRCUIT_TRACK_H = 18;
 static constexpr int CIRCUIT_INDENT = 16;
-static constexpr int CIRCUIT_LABEL_W = 145;
 static constexpr int CIRCUIT_RIGHT_PAD = 8;
 static constexpr int CIRCUIT_ROW_GAP = 10;
 
@@ -153,13 +152,15 @@ static lv_obj_t* circuitsViewport;
 static lv_obj_t* circuitsBlock;
 struct CircuitRow {
   char name[circuit::CIRCUIT_TEXT_LEN];
-  char values[2][40];
+  char actual[2][16];
+  char maximum[2][16];
   float ratio[2];
   uint8_t depth;
   bool overflow;
 };
 static struct {
   int count, rowHeight;
+  int actualWidth, maximumWidth, separatorWidth, unitGap, unitWidth;
   bool live;
   CircuitRow rows[circuit::MAX_CIRCUITS + 1];
 } circuitModel;
@@ -578,18 +579,33 @@ static void onCircuitsDraw(lv_event_t* e) {
   lv_layer_t* layer = lv_event_get_layer(e);
   lv_area_t c;
   lv_obj_get_content_coords((lv_obj_t*)lv_event_get_target(e), &c);
+  const int labelW = circuitModel.actualWidth + circuitModel.separatorWidth + circuitModel.maximumWidth +
+                     circuitModel.unitGap + circuitModel.unitWidth;
   for (int i = 0; i < circuitModel.count; i++) {
     const CircuitRow& row = circuitModel.rows[i];
     const int y = c.y1 + i * (circuitModel.rowHeight + CIRCUIT_ROW_GAP);
     const int indent = row.depth * CIRCUIT_INDENT;
     if (row.depth) {
-      drawRect(layer, c.x1 + indent - 13, y + 3, 2, 11, 0, t.muted);
-      drawText(layer, ">", &font_16, t.muted, c.x1 + indent - 10, y + 2, 10, LV_TEXT_ALIGN_LEFT);
+      lv_draw_line_dsc_t line;
+      lv_draw_line_dsc_init(&line);
+      line.color = t.muted;
+      line.width = 2;
+      line.round_start = line.round_end = 1;
+      line.p1 = {c.x1 + indent - 15, y + 4};
+      line.p2 = {c.x1 + indent - 15, y + 13};
+      lv_draw_line(layer, &line);
+      line.p1 = line.p2;
+      line.p2 = {c.x1 + indent - 5, y + 13};
+      lv_draw_line(layer, &line);
+      line.p1 = {c.x1 + indent - 9, y + 9};
+      lv_draw_line(layer, &line);
+      line.p1 = {c.x1 + indent - 9, y + 17};
+      lv_draw_line(layer, &line);
     }
     drawText(layer, row.name, &font_18, circuitModel.live ? t.text : t.muted, c.x1 + indent, y, CONTENT_W - indent,
              LV_TEXT_ALIGN_LEFT);
     if (row.overflow) continue;
-    const int trackW = CONTENT_W - indent - CIRCUIT_LABEL_W - CIRCUIT_RIGHT_PAD - 8;
+    const int trackW = CONTENT_W - indent - labelW - CIRCUIT_RIGHT_PAD - 8;
     for (int part = 0; part < 2; ++part) {
       const int trackY = y + font_18.line_height + part * (CIRCUIT_TRACK_H + 3);
       drawRect(layer, c.x1 + indent, trackY, trackW, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, t.border);
@@ -601,9 +617,16 @@ static void onCircuitsDraw(lv_event_t* e) {
                                  : state == circuit::LoadState::Warning ? t.warn : t.solar;
         if (filled) drawRect(layer, c.x1 + indent, trackY, filled, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, color);
       }
-      drawText(layer, row.values[part], &font_16, circuitModel.live ? t.text : t.muted,
-               c.x1 + CONTENT_W - CIRCUIT_LABEL_W - CIRCUIT_RIGHT_PAD, trackY, CIRCUIT_LABEL_W,
-               LV_TEXT_ALIGN_RIGHT);
+      const lv_color_t color = circuitModel.live ? t.text : t.muted;
+      int x = c.x1 + CONTENT_W - labelW - CIRCUIT_RIGHT_PAD;
+      drawText(layer, row.actual[part], &font_16, color, x, trackY, circuitModel.actualWidth, LV_TEXT_ALIGN_RIGHT);
+      x += circuitModel.actualWidth;
+      drawText(layer, "/", &font_16, color, x, trackY, circuitModel.separatorWidth, LV_TEXT_ALIGN_CENTER);
+      x += circuitModel.separatorWidth;
+      drawText(layer, row.maximum[part], &font_16, color, x, trackY, circuitModel.maximumWidth, LV_TEXT_ALIGN_RIGHT);
+      x += circuitModel.maximumWidth + circuitModel.unitGap;
+      drawText(layer, part == 0 ? "A" : "kW", &font_16, color, x, trackY, circuitModel.unitWidth,
+               LV_TEXT_ALIGN_LEFT);
     }
   }
 }
@@ -1969,13 +1992,19 @@ static void renderLoadpointTiles(const UiView& v, bool live) {
   setVisible(tiles, n > 0);
 }
 
-static void formatCircuitValue(char* text, size_t size, float& ratio, bool hasValue, float value,
-                               bool hasLimit, float limit, float scale, const char* unit) {
-  char actual[16] = "-", maximum[16] = "-";
+static void formatCircuitValue(char (&actual)[16], char (&maximum)[16], float& ratio, bool hasValue, float value,
+                               bool hasLimit, float limit, float scale) {
+  strlcpy(actual, "-", sizeof(actual));
+  strlcpy(maximum, "-", sizeof(maximum));
   if (hasValue) formatDecimal(actual, sizeof(actual), value / scale);
   if (hasLimit && limit > 0) formatDecimal(maximum, sizeof(maximum), limit / scale);
-  snprintf(text, size, "%s/%s %s", actual, maximum, unit);
   ratio = hasValue && value >= 0 && hasLimit && limit > 0 ? value / limit : -1;
+}
+
+static int circuitTextWidth(const char* text) {
+  lv_point_t size;
+  lv_text_get_size(&size, text, &font_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  return size.x;
 }
 
 static void renderLoadManagement(const UiView& v, bool live) {
@@ -1997,6 +2026,10 @@ static void renderLoadManagement(const UiView& v, bool live) {
   circuitModel.count = rows;
   circuitModel.rowHeight = font_18.line_height + 2 * CIRCUIT_TRACK_H + 3;
   circuitModel.live = live;
+  circuitModel.actualWidth = circuitModel.maximumWidth = 0;
+  circuitModel.unitGap = circuitTextWidth(" ");
+  circuitModel.separatorWidth = circuitTextWidth("/") + 2 * circuitModel.unitGap;
+  circuitModel.unitWidth = LV_MAX(circuitTextWidth("A"), circuitTextWidth("kW"));
 
   for (size_t i = 0; i < count; i++) {
     const circuit::OrderedCircuit entry = order.at(i);
@@ -2005,10 +2038,14 @@ static void renderLoadManagement(const UiView& v, bool live) {
     row.overflow = false;
     row.depth = entry.depth;
     strlcpy(row.name, state.title[0] ? state.title : state.name, sizeof(row.name));
-    formatCircuitValue(row.values[0], sizeof(row.values[0]), row.ratio[0], state.hasCurrent, state.current,
-                       state.hasMaxCurrent, state.maxCurrent, 1, "A");
-    formatCircuitValue(row.values[1], sizeof(row.values[1]), row.ratio[1], state.hasPower, state.power,
-                       state.hasMaxPower, state.maxPower, 1000, "kW");
+    formatCircuitValue(row.actual[0], row.maximum[0], row.ratio[0], state.hasCurrent, state.current,
+                       state.hasMaxCurrent, state.maxCurrent, 1);
+    formatCircuitValue(row.actual[1], row.maximum[1], row.ratio[1], state.hasPower, state.power,
+                       state.hasMaxPower, state.maxPower, 1000);
+    for (int part = 0; part < 2; ++part) {
+      circuitModel.actualWidth = LV_MAX(circuitModel.actualWidth, circuitTextWidth(row.actual[part]));
+      circuitModel.maximumWidth = LV_MAX(circuitModel.maximumWidth, circuitTextWidth(row.maximum[part]));
+    }
   }
   if (overflow) {
     CircuitRow& row = circuitModel.rows[count];
