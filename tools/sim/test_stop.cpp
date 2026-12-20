@@ -127,6 +127,37 @@ static lv_obj_t* findPageDots(lv_obj_t* screen) {
 
 static int boostCalls, vehicleCalls, settingsCalls;
 
+static lv_area_t checkOverviewCard(const char* name, const char* status, const char* power,
+                                   bool truncated = false) {
+  auto* statusLabel = visibleLabel(lv_screen_active(), status);
+  assert(statusLabel);
+  auto* card = lv_obj_get_parent(statusLabel);
+  auto* nameLabel = lv_obj_get_child(card, 0);
+  assert(lv_obj_check_type(nameLabel, &lv_label_class));
+  const char* shown = lv_label_get_text(nameLabel);
+  if (truncated) {
+    const char* dots = strstr(shown, "...");
+    assert(dots && dots > shown && !strcmp(dots, "..."));
+    assert(!strncmp(shown, name, dots - shown));
+  } else {
+    assert(!strcmp(shown, name));
+  }
+  const auto statusBox = boundsOf(statusLabel);
+  const auto nameBox = boundsOf(nameLabel);
+  const auto powerBox = boundsOf(visibleLabel(card, power));
+  const auto cardBox = boundsOf(card);
+  const auto bodyBox = boundsOf(lv_obj_get_parent(card));
+  assert(bodyBox.x1 < cardBox.x1 && cardBox.x2 < bodyBox.x2);
+  assert(bodyBox.y1 < cardBox.y1 && cardBox.y2 < bodyBox.y2);
+  for (const auto& box : {nameBox, statusBox, powerBox}) {
+    assert(cardBox.x1 < box.x1 && box.x2 < cardBox.x2);
+    assert(cardBox.y1 < box.y1 && box.y2 < cardBox.y2);
+  }
+  assert(nameBox.y2 < statusBox.y1 && "Wrapped loadpoint name overlaps its status");
+  assert(nameBox.x2 < powerBox.x1 && statusBox.x2 < powerBox.x1);
+  return cardBox;
+}
+
 static void testLoadpointOverviewPreview() {
   auto* screen = lv_screen_active();
   UiView live;
@@ -158,13 +189,34 @@ static void testLoadpointOverviewPreview() {
   for (bool night : {false, true}) {
     ui::setNight(night);
     ui::render(demo);
+    lv_obj_update_layout(screen);
     assert(visibleLabel(screen, "Ladepunkte (Vorschau)"));
-    assert(visibleLabel(screen, "7,2 kW") && visibleLabel(screen, "0 W"));
+    const char* longName = "Parkplatz neben der Einfahrt";
+    auto* label = visibleLabel(screen, longName);
+    assert(label);
+    lv_point_t firstLetter, lastLetter;
+    lv_label_get_letter_pos(label, 0, &firstLetter);
+    lv_label_get_letter_pos(label, strlen(longName) - 1, &lastLetter);
+    assert(firstLetter.y < lastLetter.y && "The reported name must still wrap without truncation");
+    const auto reported = checkOverviewCard(longName, "Lädt", "7,2 kW");
+    assert(reported.y2 < checkOverviewCard("Carport", "Angesteckt", "0 W").y1);
     UiView missing;
     assert(preview::renderOverview(preview::overviewScene("overviewmissing"), missing));
     ui::render(missing);
-    assert(visibleLabel(screen, "Daten veraltet") && visibleLabel(screen, "Angesteckt"));
+    lv_obj_update_layout(screen);
+    const auto stale = checkOverviewCard(longName, "Daten veraltet", "–");
+    assert(stale.y2 < checkOverviewCard("Carport", "Angesteckt", "–").y1);
     assert(!visibleLabel(screen, "7,2 kW") && !visibleLabel(screen, "0 W"));
+
+    char tooWide[sizeof(overview::Row::title)];
+    memset(tooWide, 'W', sizeof(tooWide) - 1);
+    tooWide[sizeof(tooWide) - 1] = '\0';
+    missing.overviewRows[1] = demo.overviewRows[1];  // fresh zero next to a stale row
+    strcpy(missing.overviewRows[1].title, tooWide);
+    ui::render(missing);
+    lv_obj_update_layout(screen);
+    checkOverviewCard(longName, "Daten veraltet", "–");
+    assert(stale.y2 < checkOverviewCard(tooWide, "Angesteckt", "0 W", true).y1);
   }
   ui::setNight(false);
   ui::render(live);

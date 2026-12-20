@@ -1926,6 +1926,9 @@ static const char* overviewStatusText(overview::Status status) {
 
 static void renderOverview(const UiView& v) {
   constexpr int powerWidth = 144, inset = 16, gap = 12;
+  constexpr int nameTop = 14, statusBottom = 13, statusGap = 8, cardGap = 14;
+  const int nameHeight = 2 * lv_font_get_line_height(&font_26);
+  const int cardHeight = nameTop + nameHeight + statusGap + lv_font_get_line_height(&font_22) + statusBottom;
   if (!overviewCaption) {
     overviewCaption = makeLabel(overviewBody, &font_22);
     lv_obj_align(overviewCaption, LV_ALIGN_TOP_MID, 0, 36);
@@ -1936,16 +1939,17 @@ static void renderOverview(const UiView& v) {
     if (!overviewName[i]) {  // nur anlegen, wenn die Seite wirklich benutzt wird
       auto* card = makeBox(overviewBody);
       lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
-      lv_obj_set_size(card, CONTENT_W, 94);
-      lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 76 + i * 108);
+      lv_obj_set_size(card, CONTENT_W, cardHeight);
+      lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 76 + i * (cardHeight + cardGap));
       lv_obj_set_style_radius(card, 14, 0);
       lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
       overviewName[i] = makeLabel(card, &font_26);
       lv_obj_set_width(overviewName[i], CONTENT_W - 2 * inset - powerWidth - gap);
+      lv_obj_set_style_max_height(overviewName[i], nameHeight, 0);
       lv_label_set_long_mode(overviewName[i], LV_LABEL_LONG_DOT);
-      lv_obj_align(overviewName[i], LV_ALIGN_TOP_LEFT, inset, 14);
+      lv_obj_align(overviewName[i], LV_ALIGN_TOP_LEFT, inset, nameTop);
       overviewStatus[i] = makeLabel(card, &font_22);
-      lv_obj_align(overviewStatus[i], LV_ALIGN_BOTTOM_LEFT, inset, -13);
+      lv_obj_align(overviewStatus[i], LV_ALIGN_BOTTOM_LEFT, inset, -statusBottom);
       overviewPower[i] = makeLabel(card, &font_32);
       lv_obj_set_width(overviewPower[i], powerWidth);
       lv_obj_set_style_text_align(overviewPower[i], LV_TEXT_ALIGN_RIGHT, 0);
