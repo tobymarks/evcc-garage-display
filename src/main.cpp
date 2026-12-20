@@ -59,7 +59,9 @@ static EvccState states[MAX_LOADPOINTS];
 static uint8_t current = 0;  // angezeigter Ladepunkt (Position in den Einstellungen)
 static EvccVehicles vehicles;  // in evcc angelegte Fahrzeuge
 static EvccSolar solar;          // Stundenwerte und Anlagen für die Solarseite
+static circuit::List circuits;
 static SolarView solarShown = SolarView::None;
+static bool loadManagementShown = false;
 // Ist die Solarseite die Startseite, kehrt das Display so lange nach der letzten Berührung zu ihr zurück
 static constexpr uint32_t SOLAR_RETURN_MS = 120000;
 // Angefragte Änderung (Modus, Boost, Fahrzeug), bis evcc sie bestätigt
@@ -188,6 +190,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   }
   const String vehicleSwitch = value("vehsw");
   if (!vehicleSwitch.isEmpty()) s.vehicleSwitch = vehicleSwitch.toInt() != 0;
+  const String loadManagement = value("loadmgmt");
+  if (!loadManagement.isEmpty()) s.loadManagement = loadManagement.toInt() != 0;
   const String solarPage = value("solar");
   if (!solarPage.isEmpty()) s.solarViews.enabled = solarPage.toInt() != 0;
   const String secondSolarPage = value("solar2");
@@ -320,7 +324,8 @@ static void onModeSelected(ChargeMode mode) {
   const bool changingMode = pending(Command::Mode, current).active;
   const EvccState& state = states[current];
   if (mode == ChargeMode::Off &&
-      (solarShown != SolarView::None || changingMode || WiFi.status() != WL_CONNECTED || !state.valid || !state.updatedMs ||
+      (solarShown != SolarView::None || loadManagementShown || changingMode || WiFi.status() != WL_CONNECTED ||
+       !state.valid || !state.updatedMs ||
        millis() - state.updatedMs > STALE_AFTER_MS || state.mode == ChargeMode::None))
     return;
   const ChargeMode shown = changingMode ? modeTarget[current] : state.mode;
@@ -381,7 +386,7 @@ static void onLimitSelected(bool energy, float value) {
 static void onCo2Selected(double before, int value) {
   lastActivity = millis();
   const EvccState& st = states[current];
-  if (previewActive() || solarShown != SolarView::None || !st.valid || !st.co2Limit.supported ||
+  if (previewActive() || solarShown != SolarView::None || loadManagementShown || !st.valid || !st.co2Limit.supported ||
       millis() - st.updatedMs > STALE_AFTER_MS || pending(Command::Mode, current).active ||
       pending(Command::Co2, current).active || st.co2Limit.value != before || before == value)
     return;
@@ -390,9 +395,10 @@ static void onCo2Selected(double before, int value) {
 }
 
 static void showLoadpoint(uint8_t index) {
-  if (index >= evcc::count() || (index == current && solarShown == SolarView::None)) return;
+  if (index >= evcc::count() || (index == current && solarShown == SolarView::None && !loadManagementShown)) return;
   current = index;
   solarShown = SolarView::None;
+  loadManagementShown = false;
   flashMsg = nullptr;  // Fehlermeldungen gehören zum vorher gezeigten Ladepunkt
   dirty = true;
 }
@@ -407,8 +413,9 @@ static void showStartPage() {
   for (uint8_t i = 0; i < s.loadpointCount; ++i)
     if (s.loadpoints[i] == s.solarViews.startPage) index = i;
   const SolarView solar = s.solarViews.homeSolarView();
-  if (solarShown == solar && (solar != SolarView::None || current == index)) return;
+  if (solarShown == solar && !loadManagementShown && (solar != SolarView::None || current == index)) return;
   solarShown = solar;
+  loadManagementShown = false;
   current = index;
   flashMsg = nullptr;
   dirty = true;
@@ -417,11 +424,20 @@ static void showStartPage() {
 static PageOrder pageOrder(SolarView preview = SolarView::None) {
   const SolarSettings& s = settings::get().solarViews;
   return PageOrder(evcc::count(), s.position, s.enabled || preview != SolarView::None,
-                   (s.enabled && s.secondEnabled) || preview == SolarView::Secondary);
+                   (s.enabled && s.secondEnabled) || preview == SolarView::Secondary,
+                   settings::get().loadManagement);
 }
 
 static void showSolar(SolarView view) {
   solarShown = view;
+  loadManagementShown = false;
+  flashMsg = nullptr;
+  dirty = true;
+}
+
+static void showLoadManagement() {
+  solarShown = SolarView::None;
+  loadManagementShown = true;
   flashMsg = nullptr;
   dirty = true;
 }
@@ -429,8 +445,9 @@ static void showSolar(SolarView view) {
 static void onSwipe(int delta) {
   lastActivity = millis();
   DisplayPage page;
-  if (!pageOrder().swipe(current, solarShown, delta, page)) return;
-  if (page.solar != SolarView::None) showSolar(page.solar);
+  if (!pageOrder().swipe(current, solarShown, loadManagementShown, delta, page)) return;
+  if (page.loadManagement) showLoadManagement();
+  else if (page.solar != SolarView::None) showSolar(page.solar);
   else showLoadpoint(page.loadpoint);
 }
 
@@ -583,15 +600,15 @@ static void updateState() {
   static bool lastWifi = false, lastStale = true;
   static char lastClock[6] = "";
 
-  if (evcc::latest(states, vehicles, solar)) dirty = true;
+  if (evcc::latest(states, vehicles, solar, circuits)) dirty = true;
   const PageOrder order = pageOrder();
-  if (!order.contains(solarShown)) {
+  if (!order.contains(solarShown) || (loadManagementShown && !order.containsLoadManagement())) {
     if (order.contains(SolarView::Primary)) showSolar(SolarView::Primary);
     else showStartPage();
   }
   // Bleibt der Bildschirm wegen einer Ladung an, gilt für die Solar-Startseite
   // ebenfalls der eingestellte Timeout (#53).
-  if (startsOnSolar() && solarShown == SolarView::None) {
+  if (startsOnSolar() && solarShown == SolarView::None && !loadManagementShown) {
     const uint32_t timeoutMs = settings::get().screenTimeoutMin * 60000UL;
     if (timeoutMs && millis() - lastActivity > max(timeoutMs, SOLAR_RETURN_MS)) showStartPage();
   }
@@ -672,7 +689,7 @@ static void updateState() {
     }
   }
   // Nicht wegspringen während der Bedienung, von der Solar-Startseite oder von der zweiten Solaransicht.
-  if (jumpTo >= 0 && !inUse && solarShown != SolarView::Secondary &&
+  if (jumpTo >= 0 && !inUse && !loadManagementShown && solarShown != SolarView::Secondary &&
       !(solarShown == SolarView::Primary && startsOnSolar())) showLoadpoint(jumpTo);
   if (flashMsg && (int32_t)(millis() - flashUntil) > 0) {
     flashMsg = nullptr;
@@ -715,6 +732,8 @@ static void updateState() {
     v.stale = example ? previewStale : stale;
     const SolarView shown = preview ? (previewSolar ? previewSolarView : SolarView::None) : solarShown;
     v.solar = shown != SolarView::None;
+    v.loadManagement = !preview && loadManagementShown;
+    v.circuits = circuits;
     v.readOnly = preview;
     v.solarData = example && previewSolar ? previewSolarData : solar;
     {
@@ -741,7 +760,7 @@ static void updateState() {
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
     const PageOrder order = pageOrder(preview ? shown : SolarView::None);
-    v.page = order.index(current, shown);
+    v.page = order.index(current, shown, v.loadManagement);
     v.pageCount = order.count();
     v.flash = flashMsg;
     strlcpy(v.clock, clock, sizeof(v.clock));
@@ -1472,6 +1491,10 @@ static void handleSettings() {
               tr("Beim Wischen direkt nach der ersten Solarseite. Beide Seiten nutzen dieselbe PV-Nennleistung (kWp)."));
   h += String("<p><a class=\"plain\" href=\"/solar2\" id=\"tosolar2\">") + tr("Zweite Solarseite einrichten") + "</a></p>";
   h += "</fieldset>";
+
+  h += String("<h2>") + tr("Lastmanagement") + "</h2>";
+  h += toggle("loadmgmt", s.loadManagement, tr("Lastmanagement anzeigen"),
+              tr("Eigene Wischseite mit Leistung und verfügbarer Restleistung bzw. Reststrom der Stromkreise aus evcc."));
 
   h += String("<h2>") + tr("Bildschirm") + "</h2>";
   h += field("startpage", tr("Startseite"),

@@ -26,6 +26,7 @@ struct Settings {
   uint8_t brightnessPct;     // Helligkeit 10–100 %
   bool vehicleSwitch;        // Fahrzeugzeile antippen wechselt das Fahrzeug
   bool chargeLimit;          // Ladelimit neben der Fahrzeugzeile anzeigen und per Antippen einstellen
+  bool loadManagement;       // Stromkreise aus dem evcc-Lastmanagement als eigene Seite anzeigen
   uint8_t loadpointTile[3];  // Kacheln bei angestecktem Fahrzeug, von links nach rechts
   SolarSettings solarViews;
   pv::Peaks solarPeaks = {}; // optionale Nennleistung je evcc-Zähler, gemeinsam für beide Solarseiten

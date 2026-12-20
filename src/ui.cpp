@@ -92,6 +92,7 @@ static constexpr float CHART_NONE = 0.05f;  // kWh, darunter gilt eine Stunde al
 static constexpr int PLANT_TRACK_H = 8;
 static constexpr int PLANT_GAP = 10;
 static int plantRowH() { return font_24.line_height + 5 + PLANT_TRACK_H; }  // Name und Wert, darunter der Balken
+static constexpr int CIRCUIT_TRACK_H = 5;
 
 // Hauptbildschirm
 static lv_obj_t* scrMain;
@@ -144,6 +145,19 @@ static struct {
   char value[MAX_PV_PLANTS][16];
   int16_t filled[MAX_PV_PLANTS];
 } plantModel;
+static lv_obj_t* circuitsBlock;
+struct CircuitRow {
+  char name[circuit::CIRCUIT_TEXT_LEN];
+  char power[20];
+  char capacity[64];
+  float ratio;
+  bool overflow;
+};
+static struct {
+  int count, rowHeight, gap;
+  bool bars, live;
+  CircuitRow rows[circuit::MAX_CIRCUITS];
+} circuitModel;
 static lv_obj_t* tiles;
 static lv_obj_t* tile[3];
 static lv_obj_t* tileLabel[3];
@@ -409,7 +423,7 @@ static void closeAsk() {
 
 static bool co2Shown(const UiView& v) {
   return v.co2Button && v.state.valid && v.state.co2Limit.supported && v.wifiConnected &&
-         !v.stale && !v.solar && !v.readOnly;
+         !v.stale && !v.solar && !v.loadManagement && !v.readOnly;
 }
 
 static bool canEditCo2(const UiView& v) {
@@ -417,7 +431,7 @@ static bool canEditCo2(const UiView& v) {
 }
 
 static bool canOpenLimit(const UiView& v) {
-  return limitShown(v) && !v.stale && !v.solar;
+  return limitShown(v) && !v.stale && !v.solar && !v.loadManagement;
 }
 
 static void openPicker(Picker page) {
@@ -554,6 +568,33 @@ static void onPlantsDraw(lv_event_t* e) {
   }
 }
 
+static void onCircuitsDraw(lv_event_t* e) {
+  const Theme& t = *theme;
+  lv_layer_t* layer = lv_event_get_layer(e);
+  lv_area_t c;
+  lv_obj_get_content_coords((lv_obj_t*)lv_event_get_target(e), &c);
+  const int powerW = 100;
+  for (int i = 0; i < circuitModel.count; i++) {
+    const CircuitRow& row = circuitModel.rows[i];
+    const int y = c.y1 + i * (circuitModel.rowHeight + circuitModel.gap);
+    drawText(layer, row.name, &font_18, circuitModel.live ? t.text : t.muted, c.x1, y, CONTENT_W - powerW,
+             LV_TEXT_ALIGN_LEFT);
+    if (row.overflow) continue;
+    drawText(layer, row.power, &font_18, circuitModel.live ? t.text : t.muted, c.x1 + CONTENT_W - powerW, y,
+             powerW, LV_TEXT_ALIGN_RIGHT);
+    drawText(layer, row.capacity, &font_16, t.muted, c.x1, y + font_18.line_height, CONTENT_W, LV_TEXT_ALIGN_LEFT);
+    if (circuitModel.bars) {
+      const int trackY = y + font_18.line_height + font_16.line_height + 2;
+      drawRect(layer, c.x1, trackY, CONTENT_W, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, t.border);
+      if (row.ratio >= 0) {
+        const int filled = (int)lroundf(constrain(row.ratio, 0.0f, 1.0f) * CONTENT_W);
+        const lv_color_t color = row.ratio > 1.0f ? t.error : row.ratio >= 0.8f ? t.warn : t.solar;
+        if (filled) drawRect(layer, c.x1, trackY, filled, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, color);
+      }
+    }
+  }
+}
+
 static void centerVehicleRow(lv_event_t*) {
   if (lv_obj_has_flag(rowVehicle, LV_OBJ_FLAG_HIDDEN)) return;
   // Die reine Solar-Beschriftung darf den freien Rand der Kopfzeile nutzen;
@@ -570,7 +611,8 @@ static void centerVehicleRow(lv_event_t*) {
 // Ladeleistung in Rentierstärken: nur mit Deko, beim Laden und kurz nach dem Antippen
 static bool rsShown(const UiView& v) {
   const EvccState& s = v.state;
-  return rsActive && lv_tick_elaps(rsStart) < RS_MS && deco::enabled() && !v.solar && s.valid && !v.stale &&
+  return rsActive && lv_tick_elaps(rsStart) < RS_MS && deco::enabled() && !v.solar && !v.loadManagement &&
+         s.valid && !v.stale &&
          s.connected && s.charging && !s.heating;
 }
 
@@ -738,6 +780,10 @@ static void buildMain() {
   lv_obj_set_width(plantsBlock, CONTENT_W);
   lv_obj_set_style_pad_top(plantsBlock, 16, 0);
   lv_obj_add_event_cb(plantsBlock, onPlantsDraw, LV_EVENT_DRAW_MAIN, nullptr);
+
+  circuitsBlock = makeBox(mid);
+  lv_obj_set_width(circuitsBlock, CONTENT_W);
+  lv_obj_add_event_cb(circuitsBlock, onCircuitsDraw, LV_EVENT_DRAW_MAIN, nullptr);
 
   // Kacheln mit den Werten der Ladesitzung bzw. ohne Fahrzeug Sonne, Haus und Akku
   tiles = makeBox(mid);
@@ -1585,10 +1631,11 @@ static void renderDots(const UiView& v) {
   lv_obj_set_y(segBg, loadpointSegY);
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
   // Die Solarseite hat keine Modustasten: ihre Mitte reicht bis dorthin, wo sie sonst enden
-  setVisible(segBg, !v.solar);
-  if (v.solar) lv_obj_add_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+  const bool overview = v.solar || v.loadManagement;
+  setVisible(segBg, !overview);
+  if (overview) lv_obj_add_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   else lv_obj_remove_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-  lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY) - HEADER_H);
+  lv_obj_set_height(mid, (overview ? solarBottom : loadpointSegY) - HEADER_H);
   for (int i = 0; i < MAX_DISPLAY_PAGES; i++) {
     setVisible(dot[i], i < v.pageCount);
     lv_obj_set_style_bg_color(dot[i], i == v.page ? t.text : t.muted, 0);
@@ -1693,6 +1740,7 @@ static void renderSolar(const UiView& v, bool live) {
   setVisible(contPower, data);
   setVisible(contIdle, !data);
   setVisible(barBlock, false);
+  setVisible(circuitsBlock, false);
   // Bausteine aus den Einstellungen (/solar). Was evcc nicht liefert, fällt auf die Erzeugung zurück.
   uint8_t big = v.solarBig;
   if ((big == SOLAR_BIG_GRID && !s.hasGrid) || (big == SOLAR_BIG_BATTERY && s.batterySoc < 0)) big = SOLAR_BIG_PV;
@@ -1898,27 +1946,115 @@ static void renderLoadpointTiles(const UiView& v, bool live) {
   setVisible(tiles, n > 0);
 }
 
+static void renderLoadManagement(const UiView& v, bool live) {
+  const Theme& t = *theme;
+  const bool trouble = !v.wifiConnected || v.stale;
+  setVisible(rowVehicle, false);
+  setVisible(contPower, false);
+  setVisible(contIdle, false);
+  setVisible(barBlock, false);
+  setVisible(chartBlock, false);
+  setVisible(plantsBlock, false);
+  setVisible(tiles, false);
+  lv_obj_remove_flag(btnVehicle, LV_OBJ_FLAG_CLICKABLE);
+
+  size_t count = v.circuits.count;
+  const bool overflow = v.circuits.total > count;
+  if (overflow && count >= circuit::MAX_CIRCUITS) count = circuit::MAX_CIRCUITS - 1;
+  const int rows = count + overflow;
+  circuitModel.count = rows;
+  circuitModel.bars = rows <= 6;
+  circuitModel.rowHeight = font_18.line_height + font_16.line_height + 2 +
+                           (circuitModel.bars ? CIRCUIT_TRACK_H + 2 : 0);
+  circuitModel.gap = circuitModel.bars ? 4 : 2;
+  circuitModel.live = live;
+
+  for (size_t i = 0; i < count; i++) {
+    const circuit::State& state = v.circuits.values[i];
+    CircuitRow& row = circuitModel.rows[i];
+    row.overflow = false;
+    strlcpy(row.name, state.title[0] ? state.title : state.name, sizeof(row.name));
+    char number[16];
+    formatDecimal(number, sizeof(number), state.power / 1000.0f);
+    snprintf(row.power, sizeof(row.power), "%s kW", number);
+
+    float remainingPower = 0, remainingCurrent = 0;
+    const bool hasPower = state.hasMaxPower &&
+                          circuit::remainingPower(state.power, state.maxPower, remainingPower);
+    const bool hasCurrent = state.hasCurrent && state.hasMaxCurrent &&
+                            circuit::remainingCurrent(state.current, state.maxCurrent, remainingCurrent);
+    if (hasPower && hasCurrent) {
+      char powerText[16], currentText[16];
+      formatDecimal(powerText, sizeof(powerText), remainingPower / 1000.0f);
+      formatDecimal(currentText, sizeof(currentText), remainingCurrent);
+      snprintf(row.capacity, sizeof(row.capacity), tr("Rest %s kW · %s A max"), powerText, currentText);
+    } else if (hasPower) {
+      formatDecimal(number, sizeof(number), remainingPower / 1000.0f);
+      snprintf(row.capacity, sizeof(row.capacity), tr("Rest %s kW"), number);
+    } else if (hasCurrent) {
+      formatDecimal(number, sizeof(number), remainingCurrent);
+      snprintf(row.capacity, sizeof(row.capacity), tr("Rest %s A max"), number);
+    } else {
+      snprintf(row.capacity, sizeof(row.capacity), "%s", tr("Kein Limit"));
+    }
+
+    row.ratio = -1;
+    if (state.hasMaxPower && state.maxPower > 0) row.ratio = state.power / state.maxPower;
+    if (state.hasCurrent && state.hasMaxCurrent && state.maxCurrent > 0) {
+      const float currentRatio = state.current / state.maxCurrent;
+      row.ratio = row.ratio < 0 ? currentRatio : LV_MAX(row.ratio, currentRatio);
+    }
+  }
+  if (overflow) {
+    CircuitRow& row = circuitModel.rows[count];
+    row.overflow = true;
+    snprintf(row.name, sizeof(row.name), tr("Weitere %u Stromkreise"), (unsigned)(v.circuits.total - count));
+  }
+
+  const int height = rows ? rows * circuitModel.rowHeight + (rows - 1) * circuitModel.gap : 0;
+  lv_obj_set_height(circuitsBlock, height);
+  setVisible(circuitsBlock, rows > 0);
+  if (rows) lv_obj_invalidate(circuitsBlock);
+
+  setVisible(lblStatus, !rows);
+  if (!rows) {
+    char buf[64];
+    lv_color_t color = t.muted;
+    if (trouble) {
+      renderStatus(v, false, buf, sizeof(buf), color);
+    } else if (!v.circuits.available) {
+      snprintf(buf, sizeof(buf), "%s", tr("evcc stellt keine Stromkreisdaten bereit"));
+    } else {
+      snprintf(buf, sizeof(buf), "%s", tr("Keine Stromkreise in evcc konfiguriert"));
+    }
+    lv_label_set_text(lblStatus, buf);
+    lv_obj_set_style_text_color(lblStatus, color, 0);
+  }
+}
+
 void ui::render(const UiView& v) {
   const bool pageChanged = hasLastView && v.page != lastView.page;
   if (pageChanged) slideIn(v.page > lastView.page ? 1 : -1);
-  if (pageChanged || v.solar != lastView.solar) modePress.active = false;
+  if (pageChanged || v.solar != lastView.solar || v.loadManagement != lastView.loadManagement)
+    modePress.active = false;
   if (v.readOnly != lastView.readOnly) closePicker();
   if (!canStop(v)) modePress.stopArmed = false;
-  if (pageChanged || v.solar != lastView.solar) deco::land();  // die Bahn des Schlittens gilt nur für seine Seite
+  if (pageChanged || v.solar != lastView.solar || v.loadManagement != lastView.loadManagement)
+    deco::land();  // die Bahn des Schlittens gilt nur für seine Seite
   lastView = v;
   hasLastView = true;
   const EvccState& s = v.state;
   const Theme& t = *theme;
   const bool live = s.valid && !v.stale;
   char buf[64];
-  deco::setCharging(!v.solar && live && s.connected && s.charging, s.chargePower / 1000.0f);
+  deco::setCharging(!v.solar && !v.loadManagement && live && s.connected && s.charging, s.chargePower / 1000.0f);
   const bool rs = rsShown(v);
   const char* unit = rs ? tr("RS") : "kW";
   if (strcmp(lv_label_get_text(lblUnit), unit)) lv_label_set_text(lblUnit, unit);
 
   const bool shared = co2Shown(v);
   const bool limit = limitShown(v);
-  if (pageChanged || v.solar || (pickPage == Picker::Charging && !shared) ||
+  if (pageChanged || v.solar || v.loadManagement || (pickPage == Picker::Charging && !shared) ||
       (pickPage == Picker::Co2 && (!canEditCo2(v) || co2Before != s.co2Limit.value)) ||
       (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased)))
     closePicker();
@@ -1940,16 +2076,21 @@ void ui::render(const UiView& v) {
   if (battery) renderBattery(v, live);
   lv_obj_align_to(lblIcons, battery ? btnBattery : lblClock, LV_ALIGN_OUT_LEFT_BOTTOM, -10, battery && boostable(v) ? -BOOST_PAD_V : 0);
   const bool icons = lv_label_get_text(lblIcons)[0];
-  setTitle(v.solar ? "Solar" : s.valid || s.missing ? s.title : "evcc",
+  setTitle(v.solar ? "Solar" : v.loadManagement ? tr("Lastmanagement") : s.valid || s.missing ? s.title : "evcc",
            icons ? lblIcons : battery ? btnBattery : lblClock);
 
   if (v.solar) {
     renderSolar(v, live);
     return;
   }
+  if (v.loadManagement) {
+    renderLoadManagement(v, live);
+    return;
+  }
   for (int i = 0; i < 3; i++) lv_obj_set_style_text_font(tileLabel[i], &font_18, 0);
   setVisible(chartBlock, false);
   setVisible(plantsBlock, false);
+  setVisible(circuitsBlock, false);
   setVisible(lblStatus, true);
 
   // Fahrzeug mit Ladestand, solange es angesteckt ist; sind Fahrzeuge in evcc angelegt,

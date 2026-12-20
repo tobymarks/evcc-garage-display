@@ -27,10 +27,12 @@ struct UiView {
   bool pendingCo2 = false;
   // Auf der Solarseite liefert state nur die Hausdaten
   bool solar = false;
+  bool loadManagement = false;
   uint8_t solarBig = 0;                 // Bausteine der Solarseite (Einstellung): SOLAR_BIG_…, SOLAR_MID_…, SOLAR_TILE_…
   uint8_t solarMid = 0;
   uint8_t solarTile[3] = {0, 1, 2};
   EvccSolar solarData;
+  circuit::List circuits;
   const pv::Peaks* solarPeaks = nullptr;
   int8_t hour = -1;                     // aktuelle Stunde in Ortszeit, -1 = Uhrzeit unbekannt
 };

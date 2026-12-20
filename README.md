@@ -75,6 +75,12 @@ eindeutig zugeordnet und alle Werte gesetzt, zeigen die Balken den Anteil an der
 bei 1,3 kW von 9 kWp). Fehlt ein Wert oder ein eindeutiger Zählername, oder werden Anlagen zusammengefasst, bleiben alle
 Balken relativ. Die Vorschau im Browser verwendet Beispielbalken; das echte Bild zeigt die gespeicherte Skalierung.
 
+**Lastmanagementseite (Schalter unter `/settings`, ab Werk aus):** zeigt die Stromkreise aus evcc mit aktueller
+Leistung sowie der verfügbaren Restleistung und Reststromstärke. Die Ampere-Angabe ist der Wert der stärksten Phase
+(`A max`), kein addierter Gesamtstrom. Fehlen in evcc Limits oder Messwerte, lässt das Display die entsprechende
+Restangabe weg. Die Seite folgt beim Wischen auf die Solarseite; ist diese ausgeschaltet, steht sie hinter den
+Ladepunkten. Die Stromkreisdaten kommen aus `/api/state`.
+
 **Design:** angelehnt an die evcc-Weboberfläche (ab 0.317): gleiche Farben, Schrift (Montserrat) und Icons –
 hell, dunkel oder automatisch nach Sonnenstand. Die Helligkeit ist fest (ab Werk 100 %, unter
 `/settings` in 10-%-Schritten einstellbar) – es gibt keine Nachtdimmung, in der Garage ist Licht, wenn jemand

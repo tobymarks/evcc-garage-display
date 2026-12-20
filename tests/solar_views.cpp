@@ -20,26 +20,36 @@ static void testNavigation() {
     for (int pos = 0; pos <= MAX_LOADPOINTS; ++pos) {
       for (bool primary : {false, true}) {
         for (bool secondary : {false, true}) {
-          const PageOrder order(count, pos, primary, secondary);
-          const int solarCount = primary ? 1 + secondary : 0;
-          const int insert = pos < count ? pos : count;
-          assert(order.count() == count + solarCount);
-          assert(order.contains(SolarView::Primary) == primary);
-          assert(order.contains(SolarView::Secondary) == (primary && secondary));
-          for (int i = 0; i < order.count(); ++i) {
-            const auto page = order.at(i);
-            assert(order.index(page.loadpoint, page.solar) == i);
-            for (int direction : {-1, 1}) {
-              DisplayPage next{};
-              const bool moved = order.swipe(page.loadpoint, page.solar, direction, next);
-              assert(moved == (i + direction >= 0 && i + direction < order.count()));
-              if (moved) assert(order.index(next.loadpoint, next.solar) == i + direction);
-            }
-            if (solarCount && i == insert) assert(page.solar == SolarView::Primary);
-            else if (solarCount == 2 && i == insert + 1) assert(page.solar == SolarView::Secondary);
-            else {
-              assert(page.solar == SolarView::None);
-              assert(page.loadpoint == i - (i < insert ? 0 : solarCount));
+          for (bool loadManagement : {false, true}) {
+            const PageOrder order(count, pos, primary, secondary, loadManagement);
+            const int solarCount = primary ? 1 + secondary : 0;
+            const int insert = solarCount && pos < count ? pos : count;
+            const int managementPosition = solarCount ? insert + solarCount : count;
+            assert(order.count() == count + solarCount + loadManagement);
+            assert(order.contains(SolarView::Primary) == primary);
+            assert(order.contains(SolarView::Secondary) == (primary && secondary));
+            assert(order.containsLoadManagement() == loadManagement);
+            for (int i = 0; i < order.count(); ++i) {
+              const auto page = order.at(i);
+              assert(order.index(page.loadpoint, page.solar, page.loadManagement) == i);
+              for (int direction : {-1, 1}) {
+                DisplayPage next{};
+                const bool moved = order.swipe(page.loadpoint, page.solar, page.loadManagement, direction, next);
+                assert(moved == (i + direction >= 0 && i + direction < order.count()));
+                if (moved) assert(order.index(next.loadpoint, next.solar, next.loadManagement) == i + direction);
+              }
+              if (loadManagement && i == managementPosition) {
+                assert(page.loadManagement);
+                continue;
+              }
+              assert(!page.loadManagement);
+              if (solarCount && i >= insert && i < insert + solarCount)
+                assert(page.solar == static_cast<SolarView>(i - insert + 1));
+              else {
+                assert(page.solar == SolarView::None);
+                const int before = i < insert ? 0 : solarCount + (loadManagement ? 1 : 0);
+                assert(page.loadpoint == i - before);
+              }
             }
           }
         }

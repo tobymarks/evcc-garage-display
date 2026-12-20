@@ -31,6 +31,7 @@ void settings::load() {
   s.brightnessPct = prefs.getUChar("bright", DEFAULT_BRIGHTNESS_PCT);
   s.vehicleSwitch = prefs.getBool("vehsw", true);
   s.chargeLimit = prefs.getBool("limit", false);
+  s.loadManagement = prefs.getBool("loadmgmt", false);
   for (int i = 0; i < 3; i++) {
     const uint8_t tile = prefs.getUChar(LP_TILE_KEYS[i], LP_TILE_DEFAULTS[i]);
     s.loadpointTile[i] = tile < LP_TILE_COUNT ? tile : LP_TILE_DEFAULTS[i];
@@ -74,6 +75,7 @@ void settings::save() {
   prefs.putUChar("bright", s.brightnessPct);
   prefs.putBool("vehsw", s.vehicleSwitch);
   prefs.putBool("limit", s.chargeLimit);
+  prefs.putBool("loadmgmt", s.loadManagement);
   for (int i = 0; i < 3; i++) prefs.putUChar(LP_TILE_KEYS[i], s.loadpointTile[i]);
   writeSolarSettings(prefs, s.solarViews);
   prefs.putBytes("pvpeaks1", s.solarPeaks, sizeof(s.solarPeaks));
