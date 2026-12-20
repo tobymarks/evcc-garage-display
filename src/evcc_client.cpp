@@ -3,8 +3,8 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
-#include <cmath>
 
+#include "circuit_json.h"
 #include "config.h"
 #include "co2_state.h"
 #include "settings.h"
@@ -175,34 +175,6 @@ static void parsePlants(JsonObject root, EvccSolar& out) {
   }
 }
 
-static void parseCircuits(JsonObject root, circuit::List& out) {
-  out = circuit::List();
-  JsonArray circuits = root["circuits"].as<JsonArray>();
-  if (circuits.isNull()) return;
-
-  out.available = true;
-  out.total = circuits.size();
-  for (JsonObject value : circuits) {
-    if (out.count >= circuit::MAX_CIRCUITS) break;
-    circuit::State& state = out.values[out.count];
-    const char* name = value["n"] | "";
-    strlcpy(state.name, name, sizeof(state.name));
-    strlcpy(state.title, value["t"] | name, sizeof(state.title));
-    const float power = value["p"] | 0.0f;
-    state.power = std::isfinite(power) ? power : 0;
-    state.hasCurrent = value["a"].is<float>();
-    state.current = value["a"] | 0.0f;
-    state.hasCurrent = state.hasCurrent && std::isfinite(state.current);
-    state.hasMaxPower = value["mp"].is<float>();
-    state.maxPower = value["mp"] | 0.0f;
-    state.hasMaxPower = state.hasMaxPower && std::isfinite(state.maxPower);
-    state.hasMaxCurrent = value["ma"].is<float>();
-    state.maxCurrent = value["ma"] | 0.0f;
-    state.hasMaxCurrent = state.hasMaxCurrent && std::isfinite(state.maxCurrent);
-    out.count++;
-  }
-}
-
 // "2026-11-13T00:00:00+01:00" in Ortszeit – so erwartet evcc Beginn und Ende
 static void isoLocal(time_t t, char* buf, size_t len) {
   struct tm tm;
@@ -344,7 +316,7 @@ static bool poll() {
   static EvccSolar plants;
   static circuit::List circuits;
   parsePlants(root, plants);
-  parseCircuits(root, circuits);
+  circuit::parseCircuits(root, circuits);
   for (uint8_t i = 0; i < lpCount; i++) {
     all[i] = EvccState();
     JsonObject lp = lps[i];
@@ -526,8 +498,9 @@ void evcc::begin() {
            "fc:(try [.forecast.solar.today.energy,.forecast.solar.tomorrow.energy,"
            "(if .solarAdjusted then .forecast.solar.scale else null end)] catch null),"
            "pvs:(try [.pv[]|{n:.name,t:.title,p:.power}] catch null),"
-           "circuits:(if (.circuits|type)==\"object\" then [.circuits|to_entries[]|{n:.key,t:.value.title,"
-           "p:.value.power,a:.value.current,mp:.value.maxPower,ma:.value.maxCurrent}] else null end),"
+           "circuits:(if (.circuits|type)==\"object\" then [.circuits|to_entries[]|{n:.key,t:.value.title,pr:.value.parent,"
+           "p:.value.power,a:.value.current,ap:(.value|has(\"current\")),"
+           "mp:.value.maxPower,ma:.value.maxCurrent}] else null end),"
            "veh:(try [.vehicles|to_entries[]|{n:.key,t:.value.title,o:any(.value.features[]?;.==\"Offline\")}] catch []),"
            "ver:.version}",
            lps.c_str());

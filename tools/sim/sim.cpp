@@ -49,7 +49,7 @@ static void writeBmp(const std::string& path) {
 // Sprache über die Umgebungsvariable SIM_LANG (de oder en)
 int main(int argc, char** argv) {
   if (argc < 3) {
-    fprintf(stderr, "Aufruf: sim <Ordner> <Zustand>…  (%s)\n", preview::NAMES);
+    fprintf(stderr, "Aufruf: sim <Ordner> <Zustand>…  (%s, loadmanagement, loadmanagement8)\n", preview::NAMES);
     return 1;
   }
   const char* language = getenv("SIM_LANG");
@@ -100,6 +100,29 @@ int main(int argc, char** argv) {
                   "Antippen zum Abbrechen."),
                "evcc-Garage");
       ui::showMessage(ICON_SETTINGS, tr("Einstellungen"), text);
+    } else if (!strcmp(argv[i], "loadmanagement") || !strcmp(argv[i], "loadmanagement8")) {
+      preview::scene("charging", v.state, stale);
+      v.loadManagement = true;
+      v.page = 1;
+      v.pageCount = 2;
+      v.circuits.available = true;
+      v.circuits.count = v.circuits.total = !strcmp(argv[i], "loadmanagement") ? 3 : circuit::MAX_CIRCUITS;
+      const char* names[] = {"Haus", "Garage", "Wallbox", "Stromkreis 4", "Stromkreis 5", "Stromkreis 6",
+                             "Stromkreis 7", "Stromkreis 8"};
+      for (size_t j = 0; j < v.circuits.count; ++j) {
+        circuit::State& circuit = v.circuits.values[j];
+        strlcpy(circuit.name, names[j], sizeof(circuit.name));
+        strlcpy(circuit.title, names[j], sizeof(circuit.title));
+        if (j > 0) strlcpy(circuit.parent, names[j == 2 ? 1 : 0], sizeof(circuit.parent));
+        circuit.power = 1000.0f + j * 1200.0f;
+        circuit.current = 2.0f + j * 2.0f;
+        if (j == 1) circuit.current = 19.0f;
+        if (j == 2) circuit.current = 22.0f;
+        circuit.maxCurrent = 20.0f;
+        circuit.maxPower = 11000.0f;
+        circuit.hasPower = circuit.hasCurrent = circuit.hasMaxCurrent = circuit.hasMaxPower = true;
+        if (j == 1) circuit.hasMaxPower = false;
+      }
     } else if (!strncmp(argv[i], "pv", 2)) {
       // Solarseite: letzte Seite hinter einem Ladepunkt
       if (!preview::solarScene(argv[i], v.state, v.solarData, v.hour)) {

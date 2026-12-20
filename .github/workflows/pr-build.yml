@@ -61,6 +61,8 @@ jobs:
           "$build/solar-views"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/circuit_capacity.cpp -o "$build/circuit-capacity"
           "$build/circuit-capacity"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/circuit_json.cpp -o "$build/circuit-json"
+          "$build/circuit-json"
           # Diese Tests kommen mit den jeweiligen Display-PRs hinzu.
           if [[ -f tests/backlight.cpp ]]; then
             c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/backlight.cpp -o "$build/backlight"

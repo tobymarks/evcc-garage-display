@@ -92,7 +92,11 @@ static constexpr float CHART_NONE = 0.05f;  // kWh, darunter gilt eine Stunde al
 static constexpr int PLANT_TRACK_H = 8;
 static constexpr int PLANT_GAP = 10;
 static int plantRowH() { return font_24.line_height + 5 + PLANT_TRACK_H; }  // Name und Wert, darunter der Balken
-static constexpr int CIRCUIT_TRACK_H = 5;
+static constexpr int CIRCUIT_TRACK_H = 18;
+static constexpr int CIRCUIT_INDENT = 16;
+static constexpr int CIRCUIT_LABEL_W = 145;
+static constexpr int CIRCUIT_RIGHT_PAD = 8;
+static constexpr int CIRCUIT_ROW_GAP = 10;
 
 // Hauptbildschirm
 static lv_obj_t* scrMain;
@@ -145,18 +149,19 @@ static struct {
   char value[MAX_PV_PLANTS][16];
   int16_t filled[MAX_PV_PLANTS];
 } plantModel;
+static lv_obj_t* circuitsViewport;
 static lv_obj_t* circuitsBlock;
 struct CircuitRow {
   char name[circuit::CIRCUIT_TEXT_LEN];
-  char power[20];
-  char capacity[64];
-  float ratio;
+  char values[2][40];
+  float ratio[2];
+  uint8_t depth;
   bool overflow;
 };
 static struct {
-  int count, rowHeight, gap;
-  bool bars, live;
-  CircuitRow rows[circuit::MAX_CIRCUITS];
+  int count, rowHeight;
+  bool live;
+  CircuitRow rows[circuit::MAX_CIRCUITS + 1];
 } circuitModel;
 static lv_obj_t* tiles;
 static lv_obj_t* tile[3];
@@ -573,24 +578,32 @@ static void onCircuitsDraw(lv_event_t* e) {
   lv_layer_t* layer = lv_event_get_layer(e);
   lv_area_t c;
   lv_obj_get_content_coords((lv_obj_t*)lv_event_get_target(e), &c);
-  const int powerW = 100;
   for (int i = 0; i < circuitModel.count; i++) {
     const CircuitRow& row = circuitModel.rows[i];
-    const int y = c.y1 + i * (circuitModel.rowHeight + circuitModel.gap);
-    drawText(layer, row.name, &font_18, circuitModel.live ? t.text : t.muted, c.x1, y, CONTENT_W - powerW,
+    const int y = c.y1 + i * (circuitModel.rowHeight + CIRCUIT_ROW_GAP);
+    const int indent = row.depth * CIRCUIT_INDENT;
+    if (row.depth) {
+      drawRect(layer, c.x1 + indent - 13, y + 3, 2, 11, 0, t.muted);
+      drawText(layer, ">", &font_16, t.muted, c.x1 + indent - 10, y + 2, 10, LV_TEXT_ALIGN_LEFT);
+    }
+    drawText(layer, row.name, &font_18, circuitModel.live ? t.text : t.muted, c.x1 + indent, y, CONTENT_W - indent,
              LV_TEXT_ALIGN_LEFT);
     if (row.overflow) continue;
-    drawText(layer, row.power, &font_18, circuitModel.live ? t.text : t.muted, c.x1 + CONTENT_W - powerW, y,
-             powerW, LV_TEXT_ALIGN_RIGHT);
-    drawText(layer, row.capacity, &font_16, t.muted, c.x1, y + font_18.line_height, CONTENT_W, LV_TEXT_ALIGN_LEFT);
-    if (circuitModel.bars) {
-      const int trackY = y + font_18.line_height + font_16.line_height + 2;
-      drawRect(layer, c.x1, trackY, CONTENT_W, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, t.border);
-      if (row.ratio >= 0) {
-        const int filled = (int)lroundf(constrain(row.ratio, 0.0f, 1.0f) * CONTENT_W);
-        const lv_color_t color = row.ratio > 1.0f ? t.error : row.ratio >= 0.8f ? t.warn : t.solar;
-        if (filled) drawRect(layer, c.x1, trackY, filled, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, color);
+    const int trackW = CONTENT_W - indent - CIRCUIT_LABEL_W - CIRCUIT_RIGHT_PAD - 8;
+    for (int part = 0; part < 2; ++part) {
+      const int trackY = y + font_18.line_height + part * (CIRCUIT_TRACK_H + 3);
+      drawRect(layer, c.x1 + indent, trackY, trackW, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, t.border);
+      const circuit::LoadState state = circuit::loadState(row.ratio[part]);
+      if (state != circuit::LoadState::Unavailable) {
+        const int filled = (int)lroundf(constrain(row.ratio[part], 0.0f, 1.0f) * trackW);
+        const lv_color_t color = !circuitModel.live ? t.muted
+                                 : state == circuit::LoadState::Exceeded ? t.error
+                                 : state == circuit::LoadState::Warning ? t.warn : t.solar;
+        if (filled) drawRect(layer, c.x1 + indent, trackY, filled, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, color);
       }
+      drawText(layer, row.values[part], &font_16, circuitModel.live ? t.text : t.muted,
+               c.x1 + CONTENT_W - CIRCUIT_LABEL_W - CIRCUIT_RIGHT_PAD, trackY, CIRCUIT_LABEL_W,
+               LV_TEXT_ALIGN_RIGHT);
     }
   }
 }
@@ -781,7 +794,17 @@ static void buildMain() {
   lv_obj_set_style_pad_top(plantsBlock, 16, 0);
   lv_obj_add_event_cb(plantsBlock, onPlantsDraw, LV_EVENT_DRAW_MAIN, nullptr);
 
-  circuitsBlock = makeBox(mid);
+  circuitsViewport = makeBox(mid);
+  lv_obj_set_width(circuitsViewport, CONTENT_W);
+  lv_obj_add_flag(circuitsViewport, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(circuitsViewport, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(circuitsViewport, LV_SCROLLBAR_MODE_AUTO);
+  lv_obj_set_style_bg_color(circuitsViewport, theme->muted, LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_opa(circuitsViewport, LV_OPA_50, LV_PART_SCROLLBAR);
+  lv_obj_set_style_width(circuitsViewport, 4, LV_PART_SCROLLBAR);
+  lv_obj_set_style_radius(circuitsViewport, LV_RADIUS_CIRCLE, LV_PART_SCROLLBAR);
+  circuitsBlock = makeBox(circuitsViewport);
+  lv_obj_remove_flag(circuitsBlock, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_width(circuitsBlock, CONTENT_W);
   lv_obj_add_event_cb(circuitsBlock, onCircuitsDraw, LV_EVENT_DRAW_MAIN, nullptr);
 
@@ -1740,7 +1763,7 @@ static void renderSolar(const UiView& v, bool live) {
   setVisible(contPower, data);
   setVisible(contIdle, !data);
   setVisible(barBlock, false);
-  setVisible(circuitsBlock, false);
+  setVisible(circuitsViewport, false);
   // Bausteine aus den Einstellungen (/solar). Was evcc nicht liefert, fällt auf die Erzeugung zurück.
   uint8_t big = v.solarBig;
   if ((big == SOLAR_BIG_GRID && !s.hasGrid) || (big == SOLAR_BIG_BATTERY && s.batterySoc < 0)) big = SOLAR_BIG_PV;
@@ -1946,6 +1969,15 @@ static void renderLoadpointTiles(const UiView& v, bool live) {
   setVisible(tiles, n > 0);
 }
 
+static void formatCircuitValue(char* text, size_t size, float& ratio, bool hasValue, float value,
+                               bool hasLimit, float limit, float scale, const char* unit) {
+  char actual[16] = "-", maximum[16] = "-";
+  if (hasValue) formatDecimal(actual, sizeof(actual), value / scale);
+  if (hasLimit && limit > 0) formatDecimal(maximum, sizeof(maximum), limit / scale);
+  snprintf(text, size, "%s/%s %s", actual, maximum, unit);
+  ratio = hasValue && value >= 0 && hasLimit && limit > 0 ? value / limit : -1;
+}
+
 static void renderLoadManagement(const UiView& v, bool live) {
   const Theme& t = *theme;
   const bool trouble = !v.wifiConnected || v.stale;
@@ -1958,62 +1990,44 @@ static void renderLoadManagement(const UiView& v, bool live) {
   setVisible(tiles, false);
   lv_obj_remove_flag(btnVehicle, LV_OBJ_FLAG_CLICKABLE);
 
-  size_t count = v.circuits.count;
+  const circuit::Order order(v.circuits);
+  const size_t count = order.count();
   const bool overflow = v.circuits.total > count;
-  if (overflow && count >= circuit::MAX_CIRCUITS) count = circuit::MAX_CIRCUITS - 1;
   const int rows = count + overflow;
   circuitModel.count = rows;
-  circuitModel.bars = rows <= 6;
-  circuitModel.rowHeight = font_18.line_height + font_16.line_height + 2 +
-                           (circuitModel.bars ? CIRCUIT_TRACK_H + 2 : 0);
-  circuitModel.gap = circuitModel.bars ? 4 : 2;
+  circuitModel.rowHeight = font_18.line_height + 2 * CIRCUIT_TRACK_H + 3;
   circuitModel.live = live;
 
   for (size_t i = 0; i < count; i++) {
-    const circuit::State& state = v.circuits.values[i];
+    const circuit::OrderedCircuit entry = order.at(i);
+    const circuit::State& state = v.circuits.values[entry.index];
     CircuitRow& row = circuitModel.rows[i];
     row.overflow = false;
+    row.depth = entry.depth;
     strlcpy(row.name, state.title[0] ? state.title : state.name, sizeof(row.name));
-    char number[16];
-    formatDecimal(number, sizeof(number), state.power / 1000.0f);
-    snprintf(row.power, sizeof(row.power), "%s kW", number);
-
-    float remainingPower = 0, remainingCurrent = 0;
-    const bool hasPower = state.hasMaxPower &&
-                          circuit::remainingPower(state.power, state.maxPower, remainingPower);
-    const bool hasCurrent = state.hasCurrent && state.hasMaxCurrent &&
-                            circuit::remainingCurrent(state.current, state.maxCurrent, remainingCurrent);
-    if (hasPower && hasCurrent) {
-      char powerText[16], currentText[16];
-      formatDecimal(powerText, sizeof(powerText), remainingPower / 1000.0f);
-      formatDecimal(currentText, sizeof(currentText), remainingCurrent);
-      snprintf(row.capacity, sizeof(row.capacity), tr("Rest %s kW · %s A max"), powerText, currentText);
-    } else if (hasPower) {
-      formatDecimal(number, sizeof(number), remainingPower / 1000.0f);
-      snprintf(row.capacity, sizeof(row.capacity), tr("Rest %s kW"), number);
-    } else if (hasCurrent) {
-      formatDecimal(number, sizeof(number), remainingCurrent);
-      snprintf(row.capacity, sizeof(row.capacity), tr("Rest %s A max"), number);
-    } else {
-      snprintf(row.capacity, sizeof(row.capacity), "%s", tr("Kein Limit"));
-    }
-
-    row.ratio = -1;
-    if (state.hasMaxPower && state.maxPower > 0) row.ratio = state.power / state.maxPower;
-    if (state.hasCurrent && state.hasMaxCurrent && state.maxCurrent > 0) {
-      const float currentRatio = state.current / state.maxCurrent;
-      row.ratio = row.ratio < 0 ? currentRatio : LV_MAX(row.ratio, currentRatio);
-    }
+    formatCircuitValue(row.values[0], sizeof(row.values[0]), row.ratio[0], state.hasCurrent, state.current,
+                       state.hasMaxCurrent, state.maxCurrent, 1, "A");
+    formatCircuitValue(row.values[1], sizeof(row.values[1]), row.ratio[1], state.hasPower, state.power,
+                       state.hasMaxPower, state.maxPower, 1000, "kW");
   }
   if (overflow) {
     CircuitRow& row = circuitModel.rows[count];
     row.overflow = true;
+    row.depth = 0;
     snprintf(row.name, sizeof(row.name), tr("Weitere %u Stromkreise"), (unsigned)(v.circuits.total - count));
   }
 
-  const int height = rows ? rows * circuitModel.rowHeight + (rows - 1) * circuitModel.gap : 0;
+  const int height = rows ? rows * circuitModel.rowHeight + (rows - 1) * CIRCUIT_ROW_GAP : 0;
+  const int oldHeight = lv_obj_get_height(circuitsBlock);
+  const int oldScroll = lv_obj_get_scroll_y(circuitsViewport);
+  lv_obj_set_height(circuitsViewport, 480 - MARGIN - (v.pageCount > 1 ? SOLAR_DOTS_RESERVE : 0) - HEADER_H);
   lv_obj_set_height(circuitsBlock, height);
-  setVisible(circuitsBlock, rows > 0);
+  setVisible(circuitsViewport, rows > 0);
+  if (rows && height < oldHeight) {
+    lv_obj_update_layout(circuitsViewport);
+    const int maxScroll = LV_MAX(0, height - lv_obj_get_content_height(circuitsViewport));
+    lv_obj_scroll_to_y(circuitsViewport, LV_MAX(0, LV_MIN(oldScroll, maxScroll)), LV_ANIM_OFF);
+  }
   if (rows) lv_obj_invalidate(circuitsBlock);
 
   setVisible(lblStatus, !rows);
@@ -2034,6 +2048,8 @@ static void renderLoadManagement(const UiView& v, bool live) {
 
 void ui::render(const UiView& v) {
   const bool pageChanged = hasLastView && v.page != lastView.page;
+  if (v.loadManagement && (!hasLastView || !lastView.loadManagement))
+    lv_obj_scroll_to_y(circuitsViewport, 0, LV_ANIM_OFF);
   if (pageChanged) slideIn(v.page > lastView.page ? 1 : -1);
   if (pageChanged || v.solar != lastView.solar || v.loadManagement != lastView.loadManagement)
     modePress.active = false;
@@ -2071,7 +2087,7 @@ void ui::render(const UiView& v) {
   const bool house = showHouse(s);
 
   // Hausakku oben neben der Uhr, ohne Fahrzeug steht seine Leistung in der Kachel
-  const bool battery = s.valid && s.batterySoc >= 0;
+  const bool battery = !v.loadManagement && s.valid && s.batterySoc >= 0;
   setVisible(btnBattery, battery);
   if (battery) renderBattery(v, live);
   lv_obj_align_to(lblIcons, battery ? btnBattery : lblClock, LV_ALIGN_OUT_LEFT_BOTTOM, -10, battery && boostable(v) ? -BOOST_PAD_V : 0);
@@ -2090,7 +2106,7 @@ void ui::render(const UiView& v) {
   for (int i = 0; i < 3; i++) lv_obj_set_style_text_font(tileLabel[i], &font_18, 0);
   setVisible(chartBlock, false);
   setVisible(plantsBlock, false);
-  setVisible(circuitsBlock, false);
+  setVisible(circuitsViewport, false);
   setVisible(lblStatus, true);
 
   // Fahrzeug mit Ladestand, solange es angesteckt ist; sind Fahrzeuge in evcc angelegt,

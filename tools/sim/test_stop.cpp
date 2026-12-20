@@ -109,6 +109,128 @@ static lv_obj_t* visibleLabel(lv_obj_t* obj, const char* text) {
   return nullptr;
 }
 
+static void testLoadManagementBattery() {
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.boostButton = true;
+  view.state.valid = view.state.connected = view.state.hasBoost = true;
+  view.state.mode = ChargeMode::Smart;
+  view.state.batterySoc = 53;
+  strcpy(view.clock, "10:03");
+
+  auto* screen = lv_screen_active();
+  ui::render(view);
+  assert(visibleLabel(screen, ICON_BATTERY " 53 %"));
+
+  view.loadManagement = true;
+  view.wifiConnected = false;
+  ui::render(view);
+  lv_obj_update_layout(screen);
+  assert(!visibleLabel(screen, ICON_BATTERY " 53 %"));
+  const auto title = boundsOf(visibleLabel(screen, "Lastmanagement"));
+  const auto warning = boundsOf(visibleLabel(screen, ICON_WIFI_OFF));
+  const auto clock = boundsOf(visibleLabel(screen, "10:03"));
+  assert(title.x2 < warning.x1 && warning.x2 < clock.x1);
+
+  view.loadManagement = false;
+  view.solar = true;
+  ui::render(view);
+  assert(visibleLabel(screen, ICON_BATTERY " 53 %"));
+  view.solar = false;
+  ui::render(view);
+  assert(visibleLabel(screen, ICON_BATTERY " 53 %"));
+}
+
+static lv_obj_t* findScrollable(lv_obj_t* obj) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(obj) == LV_DIR_VER) return obj;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+    if (auto* match = findScrollable(lv_obj_get_child(obj, i))) return match;
+  }
+  return nullptr;
+}
+
+static void testLoadManagementScroll() {
+  UiView view;
+  view.wifiConnected = view.state.valid = view.loadManagement = true;
+  view.stale = false;
+  view.pageCount = 2;
+  view.circuits.available = true;
+  view.circuits.count = view.circuits.total = circuit::MAX_CIRCUITS;
+  for (size_t i = 0; i < view.circuits.count; ++i) {
+    auto& state = view.circuits.values[i];
+    snprintf(state.name, sizeof(state.name), "Circuit %u", (unsigned)i);
+    state.hasPower = state.hasCurrent = state.hasMaxPower = state.hasMaxCurrent = true;
+    state.power = 1000;
+    state.maxPower = 11000;
+    state.current = 4;
+    state.maxCurrent = 16;
+  }
+  ui::render(view);
+  touch(false, 260);
+  auto* viewport = findScrollable(lv_screen_active());
+  assert(viewport && !lv_obj_has_flag(viewport, LV_OBJ_FLAG_HIDDEN));
+  lv_obj_update_layout(viewport);
+  assert(lv_obj_get_scroll_bottom(viewport) > 0);
+
+  point = {240, 370};
+  touch(true, 100);
+  for (int i = 0; i < 10; ++i) {
+    point.y -= 15;
+    touch(true, 20);
+  }
+  touch(false, 500);
+  const int scroll = lv_obj_get_scroll_y(viewport);
+  assert(scroll > 0);
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  assert(lv_obj_get_scroll_y(viewport) == scroll);
+
+  swipeDirection = 0;
+  point = {300, 240};
+  touch(true, 60);
+  point.x -= 105;
+  touch(true, 60);
+  touch(false, 100);
+  assert(swipeDirection == 1);
+
+  for (int attempt = 0; attempt < 4 && lv_obj_get_scroll_bottom(viewport) > 0; ++attempt) {
+    point = {240, 370};
+    touch(true, 100);
+    for (int i = 0; i < 10; ++i) {
+      point.y -= 15;
+      touch(true, 20);
+    }
+    touch(false, 500);
+  }
+  assert(lv_obj_get_scroll_bottom(viewport) <= 0);
+
+  view.circuits.count = view.circuits.total = 1;
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  touch(false, 300);
+  assert(lv_obj_get_scroll_y(viewport) == 0);
+
+  view.loadManagement = false;
+  ui::render(view);
+  assert(lv_obj_has_flag(viewport, LV_OBJ_FLAG_HIDDEN));
+
+  view.circuits.count = view.circuits.total = circuit::MAX_CIRCUITS;
+  view.loadManagement = true;
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  lv_obj_scroll_to_y(viewport, 100, LV_ANIM_OFF);
+  assert(lv_obj_get_scroll_y(viewport) > 0);
+  view.loadManagement = false;
+  ui::render(view);
+  view.loadManagement = true;
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  assert(lv_obj_get_scroll_y(viewport) == 0);
+  view.loadManagement = false;
+  ui::render(view);
+}
+
 static void tap(lv_obj_t* label) {
   aimAt(label);
   touch(true, 100);
@@ -256,7 +378,7 @@ static void testSolarSwipeLayout() {
     auto* dots = findPageDots(screen);
     const auto row = boundsOf(dots);
     assert(abs(row.x1 + row.x2 - 479) <= 1);
-    assert(lv_obj_get_child_count(dots) == 8);
+    assert(lv_obj_get_child_count(dots) == MAX_DISPLAY_PAGES);
     for (int i = 0; i < order.count(); ++i) {
       auto* dot = lv_obj_get_child(dots, i);
       assert(!lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN));
@@ -282,8 +404,8 @@ static void testSolarSwipeLayout() {
     assert(swipeDirection == (expected == view.page ? 0 : direction));
     DisplayPage page;
     const auto before = order.at(view.page);
-    if (swipeDirection && order.swipe(before.loadpoint, before.solar, swipeDirection, page))
-      view.page = order.index(page.loadpoint, page.solar);
+    if (swipeDirection && order.swipe(before.loadpoint, before.solar, before.loadManagement, swipeDirection, page))
+      view.page = order.index(page.loadpoint, page.solar, page.loadManagement);
     assert(view.page == expected);
     render(expected);
   };
@@ -499,6 +621,8 @@ int main() {
             [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
   testEnergyFlowOrder();
   testLoadpointLayout();
+  testLoadManagementBattery();
+  testLoadManagementScroll();
   testSolarSwipeLayout();
   testChargingSettings();
   testDecoAsk();

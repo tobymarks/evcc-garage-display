@@ -1494,7 +1494,7 @@ static void handleSettings() {
 
   h += String("<h2>") + tr("Lastmanagement") + "</h2>";
   h += toggle("loadmgmt", s.loadManagement, tr("Lastmanagement anzeigen"),
-              tr("Eigene Wischseite mit Leistung und verfügbarer Restleistung bzw. Reststrom der Stromkreise aus evcc."));
+              tr("Eigene Wischseite mit Strom, Leistung und Limits der Stromkreise aus evcc."));
 
   h += String("<h2>") + tr("Bildschirm") + "</h2>";
   h += field("startpage", tr("Startseite"),
