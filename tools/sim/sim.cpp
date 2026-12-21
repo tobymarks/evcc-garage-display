@@ -109,8 +109,11 @@ int main(int argc, char** argv) {
       v.pageCount = 2;
       v.circuits.available = true;
       v.circuits.count = v.circuits.total = !strcmp(argv[i], "loadmanagement8") ? circuit::MAX_CIRCUITS : 3;
-      const char* names[] = {"Haus", "Garage", "Wallbox", "Stromkreis 4", "Stromkreis 5", "Stromkreis 6",
-                             "Stromkreis 7", "Stromkreis 8"};
+      const char* namesDe[] = {"Haus", "Garage", "Wallbox", "Stromkreis 4", "Stromkreis 5", "Stromkreis 6",
+                               "Stromkreis 7", "Stromkreis 8"};
+      const char* namesEn[] = {"Home", "Garage", "Wallbox", "Circuit 4", "Circuit 5", "Circuit 6",
+                               "Circuit 7", "Circuit 8"};
+      const char* const* names = lang::get() == Lang::En ? namesEn : namesDe;
       for (size_t j = 0; j < v.circuits.count; ++j) {
         circuit::State& circuit = v.circuits.values[j];
         strlcpy(circuit.name, names[j], sizeof(circuit.name));

@@ -81,7 +81,8 @@ Limits erscheinen als `-`. Der belegte Anteil ist grün, ab 95 % orange und bei 
 ist grau. Die Stromstärke ist der Wert der stärksten Phase, kein addierter Gesamtstrom. Bei vielen Stromkreisen lässt
 sich die Seite vertikal scrollen; bis zu acht Stromkreise werden dargestellt, weitere gezählt.
 Die Seite folgt beim Wischen auf die Solarseite; ist diese ausgeschaltet, steht sie hinter den Ladepunkten. Die Daten
-kommen aus `/api/state`. Eine Vorschau mit Beispieldaten erzeugt `./tools/sim/render.sh <Ordner> loadmanagement`;
+kommen aus `/api/state`; Stromkreisnamen werden unverändert aus evcc übernommen. Eine Vorschau mit Beispieldaten
+erzeugt `./tools/sim/render.sh <Ordner> loadmanagement`;
 `loadmanagement-layout` zeigt zusätzlich lange, negative und fehlende Werte.
 
 **Design:** angelehnt an die evcc-Weboberfläche (ab 0.317): gleiche Farben, Schrift (Montserrat) und Icons –

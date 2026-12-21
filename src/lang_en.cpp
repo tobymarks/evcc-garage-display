@@ -226,7 +226,7 @@ static const lang::Pair PAIRS[] = {
     {"Vor Ladepunkt %u", "Before charging point %u"},
     {"Lastmanagement anzeigen", "Show load management"},
     {"Eigene Wischseite mit Strom, Leistung und Limits der Stromkreise aus evcc.",
-     "A separate swipe page with power and current limits for evcc circuits."},
+     "A separate swipe page with current, power and limits for evcc circuits."},
     {"Startseite", "Start page"},
     {"Erster Ladepunkt der Liste", "First charging point in the list"},
     {"Ladepunkt %u", "Charging point %u"},

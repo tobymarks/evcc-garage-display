@@ -142,6 +142,32 @@ static void testLoadManagementBattery() {
   assert(visibleLabel(screen, ICON_BATTERY " 53 %"));
 }
 
+static void testLoadManagementEnglish() {
+  lang::set(Lang::En);
+  UiView view;
+  view.wifiConnected = view.state.valid = view.loadManagement = true;
+  view.stale = false;
+  strcpy(view.clock, "10:03");
+  auto* screen = lv_screen_active();
+
+  ui::render(view);
+  assert(visibleLabel(screen, "Load management"));
+  assert(visibleLabel(screen, "evcc does not provide circuit data"));
+  view.circuits.available = true;
+  ui::render(view);
+  assert(visibleLabel(screen, "No circuits configured in evcc"));
+
+  view.wifiConnected = false;
+  ui::render(view);
+  lv_obj_update_layout(screen);
+  const auto title = boundsOf(visibleLabel(screen, "Load management"));
+  const auto warning = boundsOf(visibleLabel(screen, ICON_WIFI_OFF));
+  const auto clock = boundsOf(visibleLabel(screen, "10:03"));
+  assert(title.x2 < warning.x1 && warning.x2 < clock.x1);
+
+  lang::set(Lang::De);
+}
+
 static lv_obj_t* findScrollable(lv_obj_t* obj) {
   if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(obj) == LV_DIR_VER) return obj;
   for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
@@ -622,6 +648,7 @@ int main() {
   testEnergyFlowOrder();
   testLoadpointLayout();
   testLoadManagementBattery();
+  testLoadManagementEnglish();
   testLoadManagementScroll();
   testSolarSwipeLayout();
   testChargingSettings();
