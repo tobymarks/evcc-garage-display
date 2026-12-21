@@ -4,9 +4,9 @@
 #include <cstring>
 #include <limits>
 
-static void set(circuit::List& list, size_t index, const char* name, const char* parent) {
+static void set(circuit::List& list, size_t index, const char* name, int8_t parent) {
   std::strcpy(list.values[index].name, name);
-  std::strcpy(list.values[index].parent, parent);
+  list.values[index].parentIndex = parent;
 }
 
 int main() {
@@ -20,12 +20,12 @@ int main() {
 
   circuit::List list;
   list.count = 6;
-  set(list, 0, "wallbox", "garage");
-  set(list, 1, "garage", "house");
-  set(list, 2, "other", "");
-  set(list, 3, "house", "");
-  set(list, 4, "garden", "house");
-  set(list, 5, "orphan", "missing");
+  set(list, 0, "wallbox", 1);
+  set(list, 1, "garage", 3);
+  set(list, 2, "other", -1);
+  set(list, 3, "house", -1);
+  set(list, 4, "garden", 3);
+  set(list, 5, "orphan", -1);
   circuit::Order order(list);
   assert(order.count() == 6);
   const size_t expected[] = {2, 3, 1, 0, 4, 5};
@@ -37,9 +37,9 @@ int main() {
 
   circuit::List cyclic;
   cyclic.count = 3;
-  set(cyclic, 0, "a", "b");
-  set(cyclic, 1, "b", "a");
-  set(cyclic, 2, "self", "self");
+  set(cyclic, 0, "a", 1);
+  set(cyclic, 1, "b", 0);
+  set(cyclic, 2, "self", 2);
   circuit::Order cycleOrder(cyclic);
   assert(cycleOrder.count() == 3);
   assert(cycleOrder.at(0).index == 0 && cycleOrder.at(0).depth == 0);

@@ -617,7 +617,9 @@ static void onCircuitsDraw(lv_event_t* e) {
                                  : state == circuit::LoadState::Warning ? t.warn : t.solar;
         if (filled) drawRect(layer, c.x1 + indent, trackY, filled, CIRCUIT_TRACK_H, CIRCUIT_TRACK_H / 2, color);
       }
-      const lv_color_t color = circuitModel.live ? t.text : t.muted;
+      const lv_color_t color = !circuitModel.live ? t.muted
+                               : state == circuit::LoadState::Exceeded ? t.error
+                               : state == circuit::LoadState::Warning ? t.warn : t.text;
       int x = c.x1 + CONTENT_W - labelW - CIRCUIT_RIGHT_PAD;
       drawText(layer, row.actual[part], &font_16, color, x, trackY, circuitModel.actualWidth, LV_TEXT_ALIGN_RIGHT);
       x += circuitModel.actualWidth;
@@ -2057,7 +2059,9 @@ static void renderLoadManagement(const UiView& v, bool live) {
   const int height = rows ? rows * circuitModel.rowHeight + (rows - 1) * CIRCUIT_ROW_GAP : 0;
   const int oldHeight = lv_obj_get_height(circuitsBlock);
   const int oldScroll = lv_obj_get_scroll_y(circuitsViewport);
-  lv_obj_set_height(circuitsViewport, 480 - MARGIN - (v.pageCount > 1 ? SOLAR_DOTS_RESERVE : 0) - HEADER_H);
+  const int statusHeight = trouble && rows ? font_22.line_height + 4 : 0;
+  lv_obj_set_height(circuitsViewport, 480 - MARGIN - (v.pageCount > 1 ? SOLAR_DOTS_RESERVE : 0) - HEADER_H -
+                                         statusHeight);
   lv_obj_set_height(circuitsBlock, height);
   setVisible(circuitsViewport, rows > 0);
   if (rows && height < oldHeight) {
@@ -2067,11 +2071,17 @@ static void renderLoadManagement(const UiView& v, bool live) {
   }
   if (rows) lv_obj_invalidate(circuitsBlock);
 
-  setVisible(lblStatus, !rows);
-  if (!rows) {
+  setVisible(lblStatus, !rows || trouble);
+  if (!rows || trouble) {
     char buf[64];
     lv_color_t color = t.muted;
-    if (trouble) {
+    if (trouble && rows) {
+      color = t.error;
+      if (v.lastUpdate[0])
+        snprintf(buf, sizeof(buf), tr("Werte veraltet · Stand %s"), v.lastUpdate);
+      else
+        snprintf(buf, sizeof(buf), "%s", tr("Werte veraltet"));
+    } else if (trouble) {
       renderStatus(v, false, buf, sizeof(buf), color);
     } else if (!v.circuits.available) {
       snprintf(buf, sizeof(buf), "%s", tr("evcc stellt keine Stromkreisdaten bereit"));
@@ -2137,7 +2147,7 @@ void ui::render(const UiView& v) {
     return;
   }
   if (v.loadManagement) {
-    renderLoadManagement(v, live);
+    renderLoadManagement(v, v.circuits.available && v.wifiConnected && !v.stale);
     return;
   }
   for (int i = 0; i < 3; i++) lv_obj_set_style_text_font(tileLabel[i], &font_18, 0);

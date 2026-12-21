@@ -597,7 +597,7 @@ static const char* checkPending(Command command, uint8_t i, bool reached, const 
 
 static void updateState() {
   static bool lastConnected[MAX_LOADPOINTS], lastCharging[MAX_LOADPOINTS], stateKnown[MAX_LOADPOINTS];
-  static bool lastWifi = false, lastStale = true;
+  static bool lastWifi = false, lastStale = true, lastCircuitStale = true;
   static char lastClock[6] = "";
 
   if (evcc::latest(states, vehicles, solar, circuits)) dirty = true;
@@ -699,9 +699,11 @@ static void updateState() {
   const EvccState& state = states[current];
   const bool wifi = WiFi.status() == WL_CONNECTED;
   const bool stale = state.updatedMs == 0 || millis() - state.updatedMs > STALE_AFTER_MS;
-  if (wifi != lastWifi || stale != lastStale) {
+  const bool circuitStale = circuits.updatedMs == 0 || millis() - circuits.updatedMs > STALE_AFTER_MS;
+  if (wifi != lastWifi || stale != lastStale || circuitStale != lastCircuitStale) {
     lastWifi = wifi;
     lastStale = stale;
+    lastCircuitStale = circuitStale;
     dirty = true;
   }
 
@@ -733,6 +735,7 @@ static void updateState() {
     const SolarView shown = preview ? (previewSolar ? previewSolarView : SolarView::None) : solarShown;
     v.solar = shown != SolarView::None;
     v.loadManagement = !preview && loadManagementShown;
+    if (v.loadManagement) v.stale = circuitStale;
     v.circuits = circuits;
     v.readOnly = preview;
     v.solarData = example && previewSolar ? previewSolarData : solar;
@@ -772,8 +775,9 @@ static void updateState() {
       localtime_r(&now, &t);
       v.hour = t.tm_hour;
     }
-    if (state.valid && timeValid()) {
-      const time_t at = time(nullptr) - (millis() - state.updatedMs) / 1000;
+    const uint32_t updated = v.loadManagement ? circuits.updatedMs : state.valid ? state.updatedMs : 0;
+    if (updated && timeValid()) {
+      const time_t at = time(nullptr) - (millis() - updated) / 1000;
       struct tm t;
       localtime_r(&at, &t);
       strftime(v.lastUpdate, sizeof(v.lastUpdate), "%H:%M", &t);

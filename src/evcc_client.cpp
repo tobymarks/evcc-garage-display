@@ -317,6 +317,7 @@ static bool poll() {
   static circuit::List circuits;
   parsePlants(root, plants);
   circuit::parseCircuits(root, circuits);
+  circuits.updatedMs = started ? started : 1;
   for (uint8_t i = 0; i < lpCount; i++) {
     all[i] = EvccState();
     JsonObject lp = lps[i];

@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
         circuit::State& circuit = v.circuits.values[j];
         strlcpy(circuit.name, names[j], sizeof(circuit.name));
         strlcpy(circuit.title, names[j], sizeof(circuit.title));
-        if (j > 0) strlcpy(circuit.parent, names[j == 2 ? 1 : 0], sizeof(circuit.parent));
+        if (j > 0) circuit.parentIndex = j == 2 ? 1 : 0;
         circuit.power = 1000.0f + j * 1200.0f;
         circuit.current = 2.0f + j * 2.0f;
         if (j == 1) circuit.current = 19.0f;

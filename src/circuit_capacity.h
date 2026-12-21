@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 namespace circuit {
 constexpr size_t MAX_CIRCUITS = 8;
@@ -11,7 +10,7 @@ constexpr size_t CIRCUIT_TEXT_LEN = 32;
 struct State {
   char name[CIRCUIT_TEXT_LEN] = "";
   char title[CIRCUIT_TEXT_LEN] = "";
-  char parent[CIRCUIT_TEXT_LEN] = "";
+  int8_t parentIndex = -1;
   float power = 0;
   float current = 0;
   float maxPower = 0;
@@ -24,6 +23,7 @@ struct State {
 
 struct List {
   bool available = false;
+  uint32_t updatedMs = 0;
   size_t count = 0;
   size_t total = 0;
   State values[MAX_CIRCUITS];
@@ -56,21 +56,16 @@ class Order {
 
  private:
   bool hasParent(size_t index) const {
-    const char* parent = list_.values[index].parent;
-    if (!*parent) return false;
-    for (size_t i = 0; i < list_.count; ++i)
-      if (list_.values[i].name[0] && !std::strcmp(list_.values[i].name, parent)) return true;
-    return false;
+    const int parent = list_.values[index].parentIndex;
+    return parent >= 0 && static_cast<size_t>(parent) < list_.count;
   }
 
   void append(size_t index, uint8_t depth) {
     if (visited_[index]) return;
     visited_[index] = true;
     entries_[count_++] = {index, depth};
-    const char* name = list_.values[index].name;
-    if (!*name) return;
     for (size_t i = 0; i < list_.count; ++i)
-      if (list_.values[i].parent[0] && !std::strcmp(list_.values[i].parent, name)) append(i, depth + 1);
+      if (list_.values[i].parentIndex == static_cast<int>(index)) append(i, depth + 1);
   }
 
   const List& list_;

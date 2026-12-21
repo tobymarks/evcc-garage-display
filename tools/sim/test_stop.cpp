@@ -18,6 +18,7 @@ static bool limitEnergy;
 static float requestedLimit;
 static double co2Before;
 static int requestedCo2;
+static uint16_t framebuffer[480 * 480];
 
 uint32_t millis() { return ticks; }
 
@@ -174,6 +175,58 @@ static lv_obj_t* findScrollable(lv_obj_t* obj) {
     if (auto* match = findScrollable(lv_obj_get_child(obj, i))) return match;
   }
   return nullptr;
+}
+
+static int greenPixels() {
+  lv_obj_invalidate(lv_screen_active());
+  lv_refr_now(nullptr);
+  const uint16_t green = lv_color_to_u16(lv_color_hex(0x0FDE41));
+  int count = 0;
+  for (uint16_t pixel : framebuffer)
+    if (pixel == green) ++count;
+  return count;
+}
+
+static void testLoadManagementFreshness() {
+  UiView view;
+  view.wifiConnected = view.loadManagement = true;
+  view.stale = false;
+  view.pageCount = 2;
+  view.state.missing = true;
+  view.circuits.available = true;
+  view.circuits.count = view.circuits.total = 1;
+  auto& circuit = view.circuits.values[0];
+  strcpy(circuit.name, "Garage");
+  circuit.hasPower = circuit.hasMaxPower = true;
+  circuit.power = 5000;
+  circuit.maxPower = 10000;
+  ui::render(view);
+  touch(false, 300);
+  assert(greenPixels() > 100);
+  auto* viewport = findScrollable(lv_screen_active());
+  assert(viewport);
+  assert(!visibleLabel(lv_screen_active(), "Werte veraltet"));
+
+  view.stale = true;
+  strcpy(view.lastUpdate, "10:03");
+  ui::render(view);
+  lv_obj_update_layout(lv_screen_active());
+  auto* warning = visibleLabel(lv_screen_active(), "Werte veraltet · Stand 10:03");
+  assert(warning && boundsOf(warning).y2 < boundsOf(viewport).y1);
+  assert(boundsOf(viewport).y2 < 480 - 24);
+  assert(greenPixels() == 0);
+
+  view.stale = false;
+  view.wifiConnected = false;
+  view.lastUpdate[0] = '\0';
+  ui::render(view);
+  assert(visibleLabel(lv_screen_active(), "Werte veraltet"));
+  assert(greenPixels() == 0);
+
+  view.wifiConnected = true;
+  ui::render(view);
+  assert(!visibleLabel(lv_screen_active(), "Werte veraltet"));
+  assert(greenPixels() > 100);
 }
 
 static void testLoadManagementScroll() {
@@ -635,8 +688,14 @@ int main() {
   lv_tick_set_cb(millis);
   static uint16_t buffer[480 * 24];
   lv_display_t* display = lv_display_create(480, 480);
+  lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(display, buffer, nullptr, sizeof(buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
-  lv_display_set_flush_cb(display, [](lv_display_t* d, const lv_area_t*, uint8_t*) { lv_display_flush_ready(d); });
+  lv_display_set_flush_cb(display, [](lv_display_t* d, const lv_area_t* area, uint8_t* pixels) {
+    const int width = lv_area_get_width(area);
+    for (int y = area->y1; y <= area->y2; ++y)
+      memcpy(framebuffer + y * 480 + area->x1, pixels + (y - area->y1) * width * 2, width * 2);
+    lv_display_flush_ready(d);
+  });
   lv_indev_t* input = lv_indev_create();
   lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(input, readTouch);
@@ -649,6 +708,7 @@ int main() {
   testLoadpointLayout();
   testLoadManagementBattery();
   testLoadManagementEnglish();
+  testLoadManagementFreshness();
   testLoadManagementScroll();
   testSolarSwipeLayout();
   testChargingSettings();

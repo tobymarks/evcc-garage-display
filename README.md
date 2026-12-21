@@ -78,10 +78,12 @@ Balken relativ. Die Vorschau im Browser verwendet Beispielbalken; das echte Bild
 **Lastmanagementseite (Schalter unter `/settings`, ab Werk aus):** zeigt die Stromkreise aus evcc hierarchisch mit
 je einem Balken für Strom und Leistung. Neben jedem Balken stehen aktueller Wert und Limit; fehlende Werte oder
 Limits erscheinen als `-`. Der belegte Anteil ist grün, ab 95 % orange und bei Überschreitung rot; der freie Anteil
-ist grau. Die Stromstärke ist der Wert der stärksten Phase, kein addierter Gesamtstrom. Bei vielen Stromkreisen lässt
-sich die Seite vertikal scrollen; bis zu acht Stromkreise werden dargestellt, weitere gezählt.
+ist grau. Ab 95 % werden auch die Werte orange, über dem Limit rot dargestellt. Die Stromstärke ist der Wert der
+stärksten Phase, kein addierter Gesamtstrom. Bei vielen Stromkreisen lässt sich die Seite vertikal scrollen;
+bis zu acht Stromkreise werden dargestellt, weitere gezählt.
+Bei unterbrochener Verbindung bleiben die letzten Werte sichtbar und werden als veraltet gekennzeichnet.
 Die Seite folgt beim Wischen auf die Solarseite; ist diese ausgeschaltet, steht sie hinter den Ladepunkten. Die Daten
-kommen aus `/api/state`; Stromkreisnamen werden unverändert aus evcc übernommen. Eine Vorschau mit Beispieldaten
+kommen aus `/api/state`; lange Stromkreisnamen werden für die Anzeige gekürzt. Eine Vorschau mit Beispieldaten
 erzeugt `./tools/sim/render.sh <Ordner> loadmanagement`;
 `loadmanagement-layout` zeigt zusätzlich lange, negative und fehlende Werte.
 

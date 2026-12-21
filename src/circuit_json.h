@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #include "circuit_capacity.h"
 
@@ -20,7 +21,6 @@ inline void parseCircuits(JsonObjectConst root, List& out) {
     const char* name = value["n"] | "";
     std::snprintf(state.name, sizeof(state.name), "%s", name);
     std::snprintf(state.title, sizeof(state.title), "%s", value["t"] | name);
-    std::snprintf(state.parent, sizeof(state.parent), "%s", value["pr"] | "");
     state.hasPower = value["p"].is<float>();
     state.power = value["p"] | 0.0f;
     state.hasPower = state.hasPower && std::isfinite(state.power);
@@ -40,6 +40,17 @@ inline void parseCircuits(JsonObjectConst root, List& out) {
       state.hasCurrent = true;
     }
     out.count++;
+  }
+  for (size_t i = 0; i < out.count; ++i) {
+    const char* parent = circuits[i]["pr"] | "";
+    if (!*parent) continue;
+    for (size_t j = 0; j < out.count; ++j) {
+      const char* name = circuits[j]["n"] | "";
+      if (*name && !std::strcmp(parent, name)) {
+        out.values[i].parentIndex = static_cast<int8_t>(j);
+        break;
+      }
+    }
   }
 }
 }  // namespace circuit

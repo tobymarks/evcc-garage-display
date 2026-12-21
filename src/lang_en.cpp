@@ -46,6 +46,8 @@ static const lang::Pair PAIRS[] = {
     {"Keine WLAN-Verbindung", "No Wi-Fi connection"},
     {"Lastmanagement", "Load management"},
     {"Weitere %u Stromkreise", "%u more circuits"},
+    {"Werte veraltet", "Outdated values"},
+    {"Werte veraltet · Stand %s", "Outdated values · as of %s"},
     {"Keine Stromkreise in evcc konfiguriert", "No circuits configured in evcc"},
     {"evcc stellt keine Stromkreisdaten bereit", "evcc does not provide circuit data"},
     {"evcc nicht erreichbar · Stand %s", "evcc unreachable · as of %s"},
