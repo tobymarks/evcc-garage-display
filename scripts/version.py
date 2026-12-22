@@ -23,7 +23,7 @@ def _git(*args: str) -> str:
 
 
 # Alles, was in die Firmware eingeht. Änderungen woanders (site/, README.md, Doku) erzeugen keine neue Version.
-FIRMWARE_PATHS = ("src", "include", "platformio.ini", "partitions.csv", "scripts/version.py", "scripts/dns_backport.py")
+FIRMWARE_PATHS = ("src", "include", "platformio.ini", "partitions.csv", "scripts/version.py")
 
 
 def firmware_version() -> str:
