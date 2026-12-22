@@ -71,13 +71,13 @@ class Power {
   bool isForcedAsleep() const { return forcedSleep_; }
 
   bool keepOn(Mode mode, uint32_t now, uint32_t legacyActivity, uint8_t timeoutMin, bool charging,
-              bool deliberateWake) {
+              bool deliberateWake, bool keepOnWhileCharging = true) {
     if (deliberateWake || (mode == Mode::Legacy && legacyActivity != sleepActivity_)) forcedSleep_ = false;
     if (mode != Mode::Outside) temporaryWake_ = false;
     if (forcedSleep_) return false;
     if (mode == Mode::Inside) return true;
     if (mode == Mode::Legacy)
-      return charging || timeoutMin == 0 || now - legacyActivity < timeoutMin * 60000UL;
+      return (charging && keepOnWhileCharging) || timeoutMin == 0 || now - legacyActivity < timeoutMin * 60000UL;
 
     if (deliberateWake) {
       temporaryWake_ = true;
