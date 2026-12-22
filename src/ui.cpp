@@ -67,6 +67,8 @@ static constexpr int SEG_Y = 480 - MARGIN - SEG_H;  // Modusumschalter unten
 static constexpr int LOADPOINT_SEG_H = 72;
 static constexpr int LOADPOINT_SEG_BOTTOM = 16;
 static constexpr int SOLAR_DOTS_RESERVE = 12;
+static constexpr int STOP_HINT_RESERVE = 24;
+static constexpr int STOP_HINT_GAP = 10;  // auch oberhalb der Schneehaube auf der Modusleiste
 static constexpr uint32_t STOP_HOLD_MS = 3000;
 static constexpr int MODE_DRAG_PX = 10;
 static constexpr int CONTENT_W = 480 - 2 * MARGIN;
@@ -155,6 +157,7 @@ static lv_obj_t* tileLabel[3];
 static lv_obj_t* tileValue[3];
 // Beschriftungen wie in evcc: klein, grau, in Großbuchstaben
 static lv_obj_t* segBg;
+static lv_obj_t* lblStopHint;
 static lv_obj_t* seg[3];
 static lv_obj_t* segLbl[3];
 static lv_obj_t* segSub[3];
@@ -815,6 +818,11 @@ static void buildMain() {
   const int extra = (inner - sum) / 3;
   for (int i = 0; i < 3; i++) lv_obj_set_width(seg[i], textW[i] + extra);
 
+  // Hinweis oberhalb der unveränderten Modustasten, ohne eigene Trefferfläche.
+  lblStopHint = makeLabel(scrMain, &font_16);
+  lv_label_set_text(lblStopHint, tr("Zum Stoppen 3 s halten"));
+  lv_obj_remove_flag(lblStopHint, LV_OBJ_FLAG_CLICKABLE);
+
   // Punkte unter dem Modusumschalter, nur bei mehreren Ladepunkten
   dots = makeBox(scrMain);
   lv_obj_set_size(dots, LV_SIZE_CONTENT, DOT);
@@ -832,7 +840,7 @@ static void buildMain() {
   // Lichterkette über den Inhalten; die Auswahl des Ladelimits (buildPicker) liegt darüber
   deco::createFront(scrMain);
   for (lv_obj_t* o : {lblTitle, lblClock, lblIcons, btnBattery, lblVehicle, lblPower, lblUnit, lblBolt, lblIdleIcon,
-                      lblIdleText, lblStatus, chartBlock, plantsBlock, dots})
+                      lblIdleText, lblStatus, chartBlock, plantsBlock, dots, lblStopHint})
     deco::avoid(o);
   deco::cover(barBg);
   deco::cover(btnLimit);
@@ -1046,6 +1054,7 @@ static void applyTheme() {
   }
   lv_obj_set_style_bg_color(segBg, t.box, 0);
   lv_obj_set_style_border_color(segBg, t.border, 0);
+  lv_obj_set_style_text_color(lblStopHint, t.muted, 0);
   lv_obj_set_style_text_color(lblMsgIcon, t.muted, 0);
   lv_obj_set_style_text_color(lblMsgTitle, t.text, 0);
   lv_obj_set_style_text_color(lblMsgText, t.muted, 0);
@@ -1596,11 +1605,14 @@ static void renderDots(const UiView& v) {
   const int loadpointSegY = 480 - footer - LOADPOINT_SEG_H;
   lv_obj_set_y(segBg, loadpointSegY);
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
+  lv_obj_align(lblStopHint, LV_ALIGN_TOP_MID, 0, loadpointSegY - STOP_HINT_GAP - font_16.line_height);
+  setVisible(lblStopHint, canStop(v));
   // Die Solarseite hat keine Modustasten: ihre Mitte reicht bis dorthin, wo sie sonst enden
   setVisible(segBg, !v.solar && !v.overview);
   if (v.solar) lv_obj_add_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   else lv_obj_remove_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-  lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY) - HEADER_H);
+  // Den Platz auch bei ausgeblendetem Hinweis lassen, damit der Inhalt beim Moduswechsel nicht springt.
+  lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY - STOP_HINT_RESERVE) - HEADER_H);
   for (int i = 0; i < MAX_DISPLAY_PAGES; i++) {
     setVisible(dot[i], i < v.pageCount);
     lv_obj_set_style_bg_color(dot[i], i == v.page ? t.text : t.muted, 0);
