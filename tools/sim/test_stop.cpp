@@ -100,11 +100,14 @@ static lv_area_t boundsOf(lv_obj_t* obj) {
   return bounds;
 }
 
-static lv_obj_t* visibleLabel(lv_obj_t* obj, const char* text) {
+static lv_obj_t* visibleLabel(lv_obj_t* obj, const char* text, bool prefix = false) {
   if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return nullptr;
-  if (lv_obj_check_type(obj, &lv_label_class) && !strcmp(lv_label_get_text(obj), text)) return obj;
+  if (lv_obj_check_type(obj, &lv_label_class)) {
+    const char* shown = lv_label_get_text(obj);
+    if (prefix ? !strncmp(shown, text, strlen(text)) : !strcmp(shown, text)) return obj;
+  }
   for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
-    if (auto* match = visibleLabel(lv_obj_get_child(obj, i), text)) return match;
+    if (auto* match = visibleLabel(lv_obj_get_child(obj, i), text, prefix)) return match;
   }
   return nullptr;
 }
@@ -124,7 +127,7 @@ static lv_obj_t* findPageDots(lv_obj_t* screen) {
   return nullptr;
 }
 
-static void testLoadpointLayout() {
+static UiView denseLoadpoint() {
   UiView view;
   view.wifiConnected = true;
   view.stale = false;
@@ -152,6 +155,12 @@ static void testLoadpointLayout() {
   view.loadpointTile[0] = LP_TILE_SOC;
   view.loadpointTile[1] = LP_TILE_ENERGY;
   view.loadpointTile[2] = LP_TILE_DURATION;
+  return view;
+}
+
+static void testLoadpointLayout() {
+  auto view = denseLoadpoint();
+  auto& s = view.state;
   ui::render(view);
   auto* screen = lv_screen_active();
   lv_obj_update_layout(screen);
@@ -226,6 +235,84 @@ static void testLoadpointLayout() {
   assert(lv_obj_has_flag(tiles, LV_OBJ_FLAG_HIDDEN));
   assert(lv_obj_has_flag(dots, LV_OBJ_FLAG_HIDDEN));
   assert(boundsOf(modes).y1 > multiModes.y1 && boundsOf(modes).y2 < 480);
+}
+
+static void testStopHint(bool english) {
+  const char* text = english ? "Hold for 3 seconds to stop" : "Zum Stoppen 3 s halten";
+  auto* screen = lv_screen_active();
+  auto label = [=](const char* value) { return visibleLabel(screen, value); };
+  auto view = denseLoadpoint();
+  strcpy(view.state.title, "Wallbox am Carport Stellplatz 2");
+  const auto selections = selectionCount;
+  lv_color_t lightHint{};
+  for (bool night : {false, true}) {
+    ui::setNight(night);
+    for (uint8_t pages : {1, MAX_LOADPOINTS + 2}) {
+      view.pageCount = pages;
+      view.page = pages - 1;
+      ui::render(view);
+      touch(false, 260);
+      lv_obj_update_layout(screen);
+      auto* slow = label(english ? "Slow" : "Langsam");
+      assert(label("Smart") && slow && label(english ? "Fast" : "Schnell"));
+      auto* modes = lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(slow)));
+      const auto modeBox = boundsOf(modes);
+      assert(modeBox.y1 == (pages == 1 ? 392 : 388) && lv_area_get_height(&modeBox) == 72);
+      const auto settings = boundsOf(label(ICON_SETTINGS));
+      const auto power = boundsOf(label(english ? "10.3" : "10,3"));
+      const auto flow = boundsOf(label(english ? "10.9 kW" : "10,9 kW"));
+      auto* title = visibleLabel(screen, "Wallbox", true);
+      assert(title && strstr(lv_label_get_text(title), "…"));
+      assert(boundsOf(title).x2 < boundsOf(label("10:03")).x1 && boundsOf(title).y2 < settings.y1);
+      assert(settings.y2 < power.y1 && power.y2 < flow.y1);
+
+      int tilesBottom = 0;
+      for (const char* value : {english ? "46%" : "46 %", english ? "5.2 kWh" : "5,2 kWh", "0:31 h"}) {
+        auto* tileValue = label(value);
+        const auto box = boundsOf(tileValue);
+        auto* tileObject = lv_obj_get_parent(tileValue);
+        const auto tile = boundsOf(tileObject);
+        const auto middle = boundsOf(lv_obj_get_parent(lv_obj_get_parent(tileObject)));
+        assert(flow.y2 < tile.y1 && tile.y2 <= middle.y2 && box.y1 >= tile.y1 && box.y2 <= tile.y2);
+        tilesBottom = LV_MAX(tilesBottom, tile.y2);
+      }
+      auto* hint = label(text);
+      assert(hint && "stop hint must be visible beside the three mode buttons");
+      const auto box = boundsOf(hint);
+      const auto* font = lv_obj_get_style_text_font(hint, 0);
+      lv_point_t textSize;
+      lv_text_get_size(&textSize, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+      assert(box.x1 >= modeBox.x1 && box.x2 <= modeBox.x2 && box.y1 >= 0 && box.y2 < 480);
+      assert(lv_area_get_width(&box) == textSize.x && lv_area_get_height(&box) == textSize.y);
+      assert(abs(box.x1 + box.x2 - 479) <= 1);
+      assert(tilesBottom + 3 < box.y1 && box.y2 + 3 < modeBox.y1);
+      assert(!lv_obj_has_flag(hint, LV_OBJ_FLAG_CLICKABLE));
+      assert(lv_obj_get_style_text_opa(hint, 0) == LV_OPA_COVER);
+      const auto color = lv_obj_get_style_text_color(hint, 0);
+      if (!night) lightHint = color;
+      else assert(!lv_color_eq(color, lightHint));
+      auto* dots = findPageDots(screen);
+      assert(lv_obj_has_flag(dots, LV_OBJ_FLAG_HIDDEN) == (pages == 1));
+      if (pages > 1) {
+        const auto row = boundsOf(dots);
+        assert(modeBox.y2 < row.y1 && row.y2 < 480 && abs(row.x1 + row.x2 - 479) <= 1);
+        assert(lv_obj_get_style_bg_opa(lv_obj_get_child(dots, pages - 1), 0) == LV_OPA_COVER);
+      }
+      tap(hint);
+      touch(true, 3200);
+      touch(false, 100);
+      assert(selectionCount == selections);
+      if (pages > 1) {
+        swipeDirection = 0;
+        touch(true, 60);
+        point.x += 105;
+        touch(true, 60);
+        touch(false, 100);
+        assert(swipeDirection == -1 && selectionCount == selections);
+      }
+    }
+  }
+  ui::setNight(false);
 }
 
 static void testSolarSwipeLayout() {
@@ -481,8 +568,9 @@ static void testDecoAsk() {
   puts("Christmas greeting touch tests passed");
 }
 
-int main() {
-  lang::set(Lang::De);
+int main(int argc, char**) {
+  const bool english = argc > 1;
+  lang::set(english ? Lang::En : Lang::De);
   lv_init();
   lv_tick_set_cb(millis);
   static uint16_t buffer[480 * 24];
@@ -497,6 +585,9 @@ int main() {
             [](int direction) { swipeDirection = direction; }, nullptr, nullptr,
             [](bool energy, float value) { ++limitCalls; limitEnergy = energy; requestedLimit = value; },
             [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; });
+  testStopHint(english);
+  puts("Dense stop hint layout and passive touch tests passed");
+  if (english) return 0;
   testEnergyFlowOrder();
   testLoadpointLayout();
   testSolarSwipeLayout();
@@ -523,6 +614,7 @@ int main() {
   assert(!findLabel(lv_screen_active(), "Laden stoppen · 3 s halten"));
   view.pendingMode = selected;
   ui::render(view);
+  assert(!visibleLabel(lv_screen_active(), "Zum Stoppen 3 s halten"));
   assert(!findLabel(lv_screen_active(), "Ladepunkt ist aus – Modus wählen"));
   assert(findLabel(lv_screen_active(), "Modus wird gesetzt …"));
 
@@ -530,6 +622,7 @@ int main() {
   view.state.mode = selected;  // exactly what the state poll has to return
   ui::render(view);
   assert(findLabel(lv_screen_active(), "Ladepunkt ist aus – Modus wählen"));
+  assert(!visibleLabel(lv_screen_active(), "Zum Stoppen 3 s halten"));
 
   aimAt(findLabel(lv_screen_active(), "Schnell"));
   touch(true, 3200);
@@ -544,10 +637,15 @@ int main() {
   view.state.mode = ChargeMode::Smart;
   view.state.charging = false;  // A paused loadpoint can also be set to Off.
   ui::render(view);
+  assert(visibleLabel(lv_screen_active(), "Zum Stoppen 3 s halten"));
   aimAt(findLabel(lv_screen_active(), "Smart"));
   touch(true, 3200);
   touch(false, 100);
   assert(selectionCount == 3 && selected == ChargeMode::Off);
+  view.state.connected = false;  // No vehicle does not make the configured mode ineligible.
+  ui::render(view);
+  assert(visibleLabel(lv_screen_active(), "Zum Stoppen 3 s halten"));
+  view.state.connected = true;
   view.state.charging = true;
   ui::render(view);
   aimAt(mode);
@@ -566,20 +664,23 @@ int main() {
   assert(selectionCount == 3 && swipeDirection == 1);
   aimAt(mode);
 
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 7; i++) {
     view.solar = i == 0;
     view.stale = i == 1;
     view.wifiConnected = i != 2;
     view.readOnly = i == 3;
     view.state.valid = i != 4;
     view.pendingMode = i == 5 ? ChargeMode::Fast : ChargeMode::None;
+    view.state.mode = i == 6 ? ChargeMode::None : ChargeMode::Smart;
     ui::render(view);
+    assert(!visibleLabel(lv_screen_active(), "Zum Stoppen 3 s halten"));
     touch(true, 3200);
     touch(false, 100);
     assert(selectionCount == 3);
   }
 
   view.pendingMode = ChargeMode::None;
+  view.state.mode = ChargeMode::Smart;
   ui::render(view);
   aimAt(findLabel(lv_screen_active(), "Schnell"));
   touch(true, 1000);
