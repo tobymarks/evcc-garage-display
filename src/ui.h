@@ -2,12 +2,15 @@
 
 #include "evcc_client.h"
 #include "config.h"
+#include "loadpoint_overview.h"
 
 struct UiView {
   EvccState state;
   bool wifiConnected = false;
   bool stale = true;                    // keine aktuellen Daten von evcc
   bool readOnly = false;                // Vorschau, keine reale Bedienung
+  bool overview = false;
+  overview::Row overviewRows[overview::ROWS];
   ChargeMode pendingMode = ChargeMode::None;
   const char* flash = nullptr;          // kurzzeitige Fehlermeldung
   char clock[6] = "";
@@ -26,6 +29,7 @@ struct UiView {
   float pendingLimit = -1;              // angefragtes Ladelimit (% bzw. kWh), bis evcc es bestätigt; -1 = keins
   bool co2Button = false;
   bool pendingCo2 = false;
+  bool phasesButton = false;            // Phasenwahl in den Lade-Einstellungen (Einstellung)
   bool pendingPhases = false;
   // Auf der Solarseite liefert state nur die Hausdaten
   bool solar = false;

@@ -163,6 +163,9 @@ werden erkannt (dann `pv` / `minpv`).
   je Stunde zusammengefasst – nur, wenn die Seite eingeschaltet ist
 - Umschalten: `POST /api/loadpoints/<n>/alwayscharge/{on|off}`, `POST /api/loadpoints/<n>/mode/{smart|now|off}` sowie `POST /api/loadpoints/<n>/vehicle/<name>` bzw. `DELETE /api/loadpoints/<n>/vehicle`; Ladelimit: `POST /api/loadpoints/<n>/limitsoc/<Prozent>` bzw. `POST /api/loadpoints/<n>/limitenergy/<kWh>`
 - Netzwerk läuft in einem eigenen Task auf Kern 0, die Oberfläche bleibt dadurch flüssig
+- Phasenwahl (ab Werk aus): Ist sie unter `/settings` → „Ladepunktseite" eingeschaltet und meldet evcc eine Wallbox
+  mit automatischer Umschaltung, stehen Auto, 1P und 3P in den Lade-Einstellungen (Zahnrad), ebenso das Ladelimit:
+  `POST /api/loadpoints/<n>/phases/{0|1|3}`. Als übernommen gilt die Auswahl erst, wenn evcc sie zurückmeldet
 - CO₂-Grenze: Wenn evcc im Modus „Smart“ einen CO₂-Tarif für die Ladeplanung meldet und der Ladepunkt nicht
   vom automatischen Optimierer gesteuert wird, öffnet das Zahnrad neben dem Fahrzeug die Lade-Einstellungen.
   Dort stehen die CO₂-Grenze und, falls verfügbar und eingeschaltet, das Ladelimit. Ohne CO₂-Tarif lässt sich
@@ -234,7 +237,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
 
 - **Einstellungen im Heimnetz:** im Browser `http://evcc-garage.local:8080` aufrufen (leitet auf `/settings`).
   Unter „Ladepunktseite" und „Solarseite" lässt sich ein- und ausschalten, was das Display zeigt und was sich
-  antippen lässt (Fahrzeug wechseln, Ladelimit, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
+  antippen lässt (Fahrzeug wechseln, Ladelimit, Phasenwahl, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
   aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, saisonale Deko, Helligkeit und Bildschirm-Timeout
   wirken sofort.
   Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Name im Heimnetz oder am Schalter „Dimmen mit langsamer

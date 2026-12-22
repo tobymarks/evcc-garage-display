@@ -96,7 +96,34 @@ static void testPersistence() {
   assert(boot.secondary.tile[0] == SOLAR_TILE_NONE);
 }
 
+static void testOverviewNavigation() {
+  const PageOrder probe(2, 1, true, true, true);
+  assert(probe.count() == 5);  // two detail pages, two solar pages and the optional overview
+  for (int count = 1; count <= MAX_LOADPOINTS; ++count) {
+    for (int pos = 0; pos <= MAX_LOADPOINTS; ++pos) {
+      const PageOrder previous(count, pos, true, true);
+      const PageOrder enabled(count, pos, true, true, true);
+      assert(enabled.hasOverview() == (count == 2));
+      assert(enabled.count() == previous.count() + (count == 2));
+      for (int i = 0; i < previous.count(); ++i) {
+        const auto page = enabled.at(i);
+        assert(!page.overview);
+        assert(page.loadpoint == previous.at(i).loadpoint && page.solar == previous.at(i).solar);
+      }
+      if (count != 2) continue;
+      DisplayPage next{};
+      auto last = enabled.at(previous.count() - 1);
+      assert(enabled.swipe(last.loadpoint, last.solar, 1, next) && next.overview);
+      assert(enabled.index(0, SolarView::None, true) == previous.count());
+      assert(!enabled.swipe(0, SolarView::None, 1, next, true));
+      assert(enabled.swipe(0, SolarView::None, -1, next, true) && !next.overview);
+      assert(next.loadpoint == last.loadpoint && next.solar == last.solar);
+    }
+  }
+}
+
 int main() {
+  testOverviewNavigation();
   testNavigation();
   testPersistence();
 }

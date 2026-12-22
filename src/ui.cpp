@@ -68,6 +68,8 @@ static constexpr int SEG_Y = 480 - MARGIN - SEG_H;  // Modusumschalter unten
 static constexpr int LOADPOINT_SEG_H = 72;
 static constexpr int LOADPOINT_SEG_BOTTOM = 16;
 static constexpr int SOLAR_DOTS_RESERVE = 12;
+static constexpr int STOP_HINT_RESERVE = 24;
+static constexpr int STOP_HINT_GAP = 10;  // auch oberhalb der Schneehaube auf der Modusleiste
 static constexpr uint32_t STOP_HOLD_MS = 3000;
 static constexpr int MODE_DRAG_PX = 10;
 static constexpr int CONTENT_W = 480 - 2 * MARGIN;
@@ -99,6 +101,11 @@ static lv_obj_t* scrMain;
 static lv_obj_t* header;  // Fläche um den Titel (lange drücken → Einstellungen)
 static lv_obj_t* lblTitle;
 static lv_obj_t* mid;
+static lv_obj_t* overviewBody;
+static lv_obj_t* overviewCaption;
+static lv_obj_t* overviewName[overview::ROWS];
+static lv_obj_t* overviewStatus[overview::ROWS];
+static lv_obj_t* overviewPower[overview::ROWS];
 static lv_obj_t* dots;
 static lv_obj_t* dot[MAX_DISPLAY_PAGES];
 static lv_obj_t* lblIcons;
@@ -151,6 +158,7 @@ static lv_obj_t* tileLabel[3];
 static lv_obj_t* tileValue[3];
 // Beschriftungen wie in evcc: klein, grau, in Großbuchstaben
 static lv_obj_t* segBg;
+static lv_obj_t* lblStopHint;
 static lv_obj_t* seg[3];
 static lv_obj_t* segLbl[3];
 static lv_obj_t* segSub[3];
@@ -271,12 +279,13 @@ static void formatCountdown(char* buf, size_t len, uint32_t seconds) {
 }
 
 static bool canStop(const UiView& v) {
-  return !v.readOnly && !v.solar && v.wifiConnected && !v.stale && v.state.valid &&
+  return !v.readOnly && !v.solar && !v.overview && v.wifiConnected && !v.stale && v.state.valid &&
          v.pendingMode == ChargeMode::None &&
          v.state.mode != ChargeMode::None && v.state.mode != ChargeMode::Off;
 }
 
 static void onSegment(lv_event_t* e) {
+  if (lastView.overview) return;
   switch (lv_event_get_code(e)) {
     case LV_EVENT_PRESSED: {
       lv_indev_t* input = lv_indev_active();
@@ -319,7 +328,7 @@ static void onSegment(lv_event_t* e) {
 }
 
 static void onHeaderLongPress(lv_event_t*) {
-  if (settingsCb) settingsCb();
+  if (settingsCb && !(lastView.overview && lastView.readOnly)) settingsCb();
 }
 
 static void setTranslateX(void* o, int32_t v) {
@@ -329,8 +338,8 @@ static void setTranslateX(void* o, int32_t v) {
 static void setOpa(void* o, int32_t v) { lv_obj_set_style_opa((lv_obj_t*)o, v, 0); }
 
 // Neuer Ladepunkt: Titel und Mitte gleiten aus der Wischrichtung herein
-static void slideIn(int dir) {
-  for (lv_obj_t* o : {lblTitle, mid}) {
+static void slideIn(int dir, bool overview) {
+  for (lv_obj_t* o : {lblTitle, overview ? overviewBody : mid}) {
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, o);
@@ -349,7 +358,7 @@ static void slideIn(int dir) {
 static void bounce(int dir) {
   lv_anim_t a;
   lv_anim_init(&a);
-  lv_anim_set_var(&a, mid);
+  lv_anim_set_var(&a, lastView.overview ? overviewBody : mid);
   lv_anim_set_exec_cb(&a, setTranslateX);
   lv_anim_set_duration(&a, 120);
   lv_anim_set_playback_duration(&a, 160);
@@ -384,11 +393,11 @@ static void setBigIcon(const char* icon) {
 }
 
 static void onBatteryClicked(lv_event_t*) {
-  if (boostCb) boostCb();
+  if (boostCb && !lastView.overview) boostCb();
 }
 
 static void onVehicleClicked(lv_event_t*) {
-  if (vehicleCb) vehicleCb();
+  if (vehicleCb && !lastView.overview) vehicleCb();
 }
 
 static void renderPicker();
@@ -421,7 +430,7 @@ static bool canEditCo2(const UiView& v) {
 }
 
 static bool phasesShown(const UiView& v) {
-  return phasesCb && v.state.valid && phases::valid(v.state.phaseSelection.configured) &&
+  return phasesCb && v.phasesButton && v.state.valid && phases::valid(v.state.phaseSelection.configured) &&
          v.wifiConnected && !v.stale && !v.solar && !v.readOnly;
 }
 
@@ -440,7 +449,7 @@ static bool canOpenLimit(const UiView& v) {
 }
 
 static void openPicker(Picker page) {
-  if (!hasLastView) return;
+  if (!hasLastView || lastView.overview) return;
   if (page == Picker::Charging && !chargingSettingsShown(lastView)) return;
   if (page == Picker::Co2 && !canEditCo2(lastView)) return;
   if (page == Picker::Phases && !canEditPhases(lastView)) return;
@@ -674,6 +683,12 @@ static void buildMain() {
   // ausgeblendete Elemente nehmen keinen Platz ein
   lv_obj_add_event_cb(scrMain, onGesture, LV_EVENT_GESTURE, nullptr);
 
+  overviewBody = makeBox(scrMain);
+  lv_obj_set_size(overviewBody, 480, 480 - HEADER_H);
+  lv_obj_set_pos(overviewBody, 0, HEADER_H);
+  lv_obj_remove_flag(overviewBody, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(overviewBody, LV_OBJ_FLAG_HIDDEN);
+
   mid = makeBox(scrMain);
   lv_obj_set_pos(mid, 0, HEADER_H);
   lv_obj_set_size(mid, 480, SEG_Y - HEADER_H);
@@ -835,6 +850,11 @@ static void buildMain() {
   const int extra = (inner - sum) / 3;
   for (int i = 0; i < 3; i++) lv_obj_set_width(seg[i], textW[i] + extra);
 
+  // Hinweis oberhalb der unveränderten Modustasten, ohne eigene Trefferfläche.
+  lblStopHint = makeLabel(scrMain, &font_16);
+  lv_label_set_text(lblStopHint, tr("Zum Stoppen 3 s halten"));
+  lv_obj_remove_flag(lblStopHint, LV_OBJ_FLAG_CLICKABLE);
+
   // Punkte unter dem Modusumschalter, nur bei mehreren Ladepunkten
   dots = makeBox(scrMain);
   lv_obj_set_size(dots, LV_SIZE_CONTENT, DOT);
@@ -852,7 +872,7 @@ static void buildMain() {
   // Lichterkette über den Inhalten; die Auswahl des Ladelimits (buildPicker) liegt darüber
   deco::createFront(scrMain);
   for (lv_obj_t* o : {lblTitle, lblClock, lblIcons, btnBattery, lblVehicle, lblPower, lblUnit, lblBolt, lblIdleIcon,
-                      lblIdleText, lblStatus, chartBlock, plantsBlock, dots})
+                      lblIdleText, lblStatus, chartBlock, plantsBlock, dots, lblStopHint})
     deco::avoid(o);
   deco::cover(barBg);
   deco::cover(btnLimit);
@@ -1066,6 +1086,7 @@ static void applyTheme() {
   }
   lv_obj_set_style_bg_color(segBg, t.box, 0);
   lv_obj_set_style_border_color(segBg, t.border, 0);
+  lv_obj_set_style_text_color(lblStopHint, t.muted, 0);
   lv_obj_set_style_text_color(lblMsgIcon, t.muted, 0);
   lv_obj_set_style_text_color(lblMsgTitle, t.text, 0);
   lv_obj_set_style_text_color(lblMsgText, t.muted, 0);
@@ -1652,11 +1673,14 @@ static void renderDots(const UiView& v) {
   const int loadpointSegY = 480 - footer - LOADPOINT_SEG_H;
   lv_obj_set_y(segBg, loadpointSegY);
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
+  lv_obj_align(lblStopHint, LV_ALIGN_TOP_MID, 0, loadpointSegY - STOP_HINT_GAP - font_16.line_height);
+  setVisible(lblStopHint, canStop(v));
   // Die Solarseite hat keine Modustasten: ihre Mitte reicht bis dorthin, wo sie sonst enden
-  setVisible(segBg, !v.solar);
+  setVisible(segBg, !v.solar && !v.overview);
   if (v.solar) lv_obj_add_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
   else lv_obj_remove_flag(mid, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-  lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY) - HEADER_H);
+  // Den Platz auch bei ausgeblendetem Hinweis lassen, damit der Inhalt beim Moduswechsel nicht springt.
+  lv_obj_set_height(mid, (v.solar ? solarBottom : loadpointSegY - STOP_HINT_RESERVE) - HEADER_H);
   for (int i = 0; i < MAX_DISPLAY_PAGES; i++) {
     setVisible(dot[i], i < v.pageCount);
     lv_obj_set_style_bg_color(dot[i], i == v.page ? t.text : t.muted, 0);
@@ -1966,27 +1990,99 @@ static void renderLoadpointTiles(const UiView& v, bool live) {
   setVisible(tiles, n > 0);
 }
 
+static const char* overviewStatusText(overview::Status status) {
+  switch (status) {
+    case overview::Status::Missing: return tr("Keine Daten");
+    case overview::Status::Stale: return tr("Daten veraltet");
+    case overview::Status::Unknown: return tr("Status unbekannt");
+    case overview::Status::Off: return tr("Aus");
+    case overview::Status::Disconnected: return tr("Nicht angesteckt");
+    case overview::Status::Connected: return tr("Angesteckt");
+    case overview::Status::Charging: return tr("Lädt");
+    case overview::Status::Heating: return tr("Heizt");
+  }
+  return "";
+}
+
+static void renderOverview(const UiView& v) {
+  constexpr int powerWidth = 144, inset = 16, gap = 12;
+  constexpr int nameTop = 14, statusBottom = 13, statusGap = 8, cardGap = 14;
+  const int nameHeight = 2 * lv_font_get_line_height(&font_26);
+  const int cardHeight = nameTop + nameHeight + statusGap + lv_font_get_line_height(&font_22) + statusBottom;
+  if (!overviewCaption) {
+    overviewCaption = makeLabel(overviewBody, &font_22);
+    lv_obj_align(overviewCaption, LV_ALIGN_TOP_MID, 0, 36);
+  }
+  lv_label_set_text(overviewCaption, tr("Leistung: zuletzt von evcc gemeldet"));
+  lv_obj_set_style_text_color(overviewCaption, theme->muted, 0);
+  for (int i = 0; i < overview::ROWS; ++i) {
+    if (!overviewName[i]) {  // nur anlegen, wenn die Seite wirklich benutzt wird
+      auto* card = makeBox(overviewBody);
+      lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
+      lv_obj_set_size(card, CONTENT_W, cardHeight);
+      lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 76 + i * (cardHeight + cardGap));
+      lv_obj_set_style_radius(card, 14, 0);
+      lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+      overviewName[i] = makeLabel(card, &font_26);
+      lv_obj_set_width(overviewName[i], CONTENT_W - 2 * inset - powerWidth - gap);
+      lv_obj_set_style_max_height(overviewName[i], nameHeight, 0);
+      lv_label_set_long_mode(overviewName[i], LV_LABEL_LONG_DOT);
+      lv_obj_align(overviewName[i], LV_ALIGN_TOP_LEFT, inset, nameTop);
+      overviewStatus[i] = makeLabel(card, &font_22);
+      lv_obj_align(overviewStatus[i], LV_ALIGN_BOTTOM_LEFT, inset, -statusBottom);
+      overviewPower[i] = makeLabel(card, &font_32);
+      lv_obj_set_width(overviewPower[i], powerWidth);
+      lv_obj_set_style_text_align(overviewPower[i], LV_TEXT_ALIGN_RIGHT, 0);
+      lv_label_set_long_mode(overviewPower[i], LV_LABEL_LONG_DOT);
+      lv_obj_align(overviewPower[i], LV_ALIGN_RIGHT_MID, -inset, 0);
+    }
+    const auto& row = v.overviewRows[i];
+    char name[32], power[24] = "–";
+    snprintf(name, sizeof(name), tr("Ladepunkt %u"), row.number);
+    lv_label_set_text(overviewName[i], row.title[0] ? row.title : name);
+    lv_label_set_text(overviewStatus[i], overviewStatusText(row.status));
+    const float magnitude = fabsf(row.watts);
+    if (row.hasPower) {
+      if (magnitude >= 1000) {
+        char number[18];
+        formatDecimal(number, sizeof(number), row.watts / 1000.0f);
+        snprintf(power, sizeof(power), "%s kW", number);
+      } else if (magnitude > 0 && magnitude < 1) {
+        snprintf(power, sizeof(power), "%s", row.watts > 0 ? "<1 W" : ">-1 W");
+      } else {
+        snprintf(power, sizeof(power), "%d W", (int)lroundf(row.watts));
+      }
+    }
+    lv_label_set_text(overviewPower[i], power);
+    lv_obj_set_style_bg_color(lv_obj_get_parent(overviewName[i]), theme->box, 0);
+    lv_obj_set_style_text_color(overviewName[i], theme->text, 0);
+    lv_obj_set_style_text_color(overviewStatus[i], theme->muted, 0);
+    lv_obj_set_style_text_color(overviewPower[i], row.hasPower ? theme->text : theme->muted, 0);
+  }
+}
+
 void ui::render(const UiView& v) {
   const bool pageChanged = hasLastView && v.page != lastView.page;
-  if (pageChanged) slideIn(v.page > lastView.page ? 1 : -1);
-  if (pageChanged || v.solar != lastView.solar) modePress.active = false;
+  const bool viewChanged = pageChanged || v.solar != lastView.solar || v.overview != lastView.overview;
+  if (pageChanged) slideIn(v.page > lastView.page ? 1 : -1, v.overview);
+  if (viewChanged) modePress.active = false;
   if (v.readOnly != lastView.readOnly) closePicker();
   if (!canStop(v)) modePress.stopArmed = false;
-  if (pageChanged || v.solar != lastView.solar) deco::land();  // die Bahn des Schlittens gilt nur für seine Seite
+  if (viewChanged) deco::land();  // die Bahn des Schlittens gilt nur für seine Seite
   lastView = v;
   hasLastView = true;
   const EvccState& s = v.state;
   const Theme& t = *theme;
   const bool live = s.valid && !v.stale;
   char buf[64];
-  deco::setCharging(!v.solar && live && s.connected && s.charging, s.chargePower / 1000.0f);
-  const bool rs = rsShown(v);
+  deco::setCharging(!v.solar && !v.overview && live && s.connected && s.charging, s.chargePower / 1000.0f);
+  const bool rs = !v.overview && rsShown(v);
   const char* unit = rs ? tr("RS") : "kW";
   if (strcmp(lv_label_get_text(lblUnit), unit)) lv_label_set_text(lblUnit, unit);
 
   const bool shared = chargingSettingsShown(v);
   const bool limit = limitShown(v);
-  if (pageChanged || v.solar || (pickPage == Picker::Charging && !shared) ||
+  if (pageChanged || v.solar || v.overview || (pickPage == Picker::Charging && !shared) ||
       (pickPage == Picker::Co2 && (!canEditCo2(v) || co2Before != s.co2Limit.value)) ||
       (pickPage == Picker::Phases && !currentPhasePicker(v)) ||
       (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased)))
@@ -1995,9 +2091,20 @@ void ui::render(const UiView& v) {
     renderPicker();
 
   renderDots(v);
+  setVisible(overviewBody, v.overview);
+  setVisible(mid, !v.overview);
   lv_label_set_text(lblClock, v.clock);
-  lv_label_set_text(lblIcons, !v.wifiConnected ? ICON_WIFI_OFF : v.stale ? ICON_ALERT : "");
+  lv_label_set_text(lblIcons, !v.wifiConnected ? ICON_WIFI_OFF : v.stale && !v.overview ? ICON_ALERT : "");
   lv_obj_set_style_text_color(lblIcons, t.error, 0);
+
+  if (v.overview) {
+    closeAsk();
+    setVisible(btnBattery, false);
+    lv_obj_align_to(lblIcons, lblClock, LV_ALIGN_OUT_LEFT_BOTTOM, -10, 0);
+    setTitle(v.readOnly ? tr("Ladepunkte (Vorschau)") : tr("Ladepunkte"), v.wifiConnected ? lblClock : lblIcons);
+    renderOverview(v);
+    return;
+  }
 
   // Hauptwert: Ladeleistung, ohne Fahrzeug der Sonnenüberschuss
   const bool showPower = s.valid && s.connected;
@@ -2138,12 +2245,12 @@ void ui::setAwake(bool awake) { deco::setAwake(awake); }
 
 void ui::chargeStarted() {
   const UiView& v = lastView;
-  if (!deco::enabled() || !hasLastView || v.solar || !v.state.valid || v.stale || !v.state.charging) return;
+  if (!deco::enabled() || !hasLastView || v.solar || v.overview || !v.state.valid || v.stale || !v.state.charging) return;
   deco::fly(sleighLane());
 }
 
 bool ui::askDeco() {
-  if (!deco::enabled() || !hasLastView || lv_screen_active() != scrMain || pickPage != Picker::Closed) return false;
+  if (!deco::enabled() || !hasLastView || lastView.overview || lv_screen_active() != scrMain || pickPage != Picker::Closed) return false;
   modePress.active = false;
   lv_obj_update_layout(scrMain);
   if (!askNatural) askNatural = lv_obj_get_height(askCard);  // Text und Schrift ändern sich bis zum Neustart nicht

@@ -81,35 +81,40 @@ void writeSolarSettings(Preferences& prefs, const SolarSettings& settings) {
 struct DisplayPage {
   int loadpoint;
   SolarView solar;
+  bool overview;
 };
 
 // Die zweite Solarseite steht direkt hinter der ersten; alle anderen Seiten behalten ihre Reihenfolge.
 class PageOrder {
  public:
-  PageOrder(int loadpoints, int position, bool primary, bool secondary)
+  PageOrder(int loadpoints, int position, bool primary, bool secondary, bool overview = false)
       : loadpoints_(loadpoints), position_(position < loadpoints ? position : loadpoints),
-        solarCount_(primary ? 1 + secondary : 0) {}
+        solarCount_(primary ? 1 + secondary : 0), overview_(overview && loadpoints == 2) {}
 
-  int count() const { return loadpoints_ + solarCount_; }
+  bool hasOverview() const { return overview_; }
+  int count() const { return loadpoints_ + solarCount_ + overview_; }
   int solarPosition() const { return position_; }
   bool contains(SolarView view) const { return static_cast<int>(view) <= solarCount_; }
-  int index(int loadpoint, SolarView view) const {
+  int index(int loadpoint, SolarView view, bool overview = false) const {
+    if (overview && overview_) return count() - 1;
     if (view != SolarView::None) return position_ + static_cast<int>(view) - 1;
     return loadpoint + (loadpoint >= position_ ? solarCount_ : 0);
   }
-  bool swipe(int loadpoint, SolarView view, int delta, DisplayPage& next) const {
-    if (!contains(view)) return false;
-    const int target = index(loadpoint, view) + delta;
+  bool swipe(int loadpoint, SolarView view, int delta, DisplayPage& next, bool overview = false) const {
+    if (!contains(view) || (overview && !overview_)) return false;
+    const int target = index(loadpoint, view, overview) + delta;
     if (target < 0 || target >= count()) return false;
     next = at(target);
     return true;
   }
   DisplayPage at(int index) const {
-    if (index < position_) return {index, SolarView::None};
-    if (index < position_ + solarCount_) return {0, static_cast<SolarView>(index - position_ + 1)};
-    return {index - solarCount_, SolarView::None};
+    if (overview_ && index == count() - 1) return {0, SolarView::None, true};
+    if (index < position_) return {index, SolarView::None, false};
+    if (index < position_ + solarCount_) return {0, static_cast<SolarView>(index - position_ + 1), false};
+    return {index - solarCount_, SolarView::None, false};
   }
 
  private:
   int loadpoints_, position_, solarCount_;
+  bool overview_;
 };

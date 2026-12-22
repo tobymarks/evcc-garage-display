@@ -28,6 +28,9 @@ struct EvccState {
   float chargePower = 0;    // W
   bool charging = false;
   bool connected = false;
+  bool hasChargePower = false;
+  bool hasCharging = false;
+  bool hasConnected = false;
   bool heating = false;     // Heizgerät (z. B. Wärmepumpe): "Ladestand" ist eine Temperatur
   float chargedEnergy = 0;  // Wh (aktuelle Sitzung)
   uint32_t chargeDuration = 0;  // s
@@ -121,6 +124,7 @@ namespace evcc {
 using Diagnostics = EvccDiagnostics;
 void begin();
 uint8_t count();
+uint8_t loadpointNumber(uint8_t index);
 // Kopiert den neuesten Zustand aller Ladepunkte, die Fahrzeugliste und die Solardaten, sofern sich
 // seit dem letzten Aufruf etwas geändert hat; dann true.
 bool latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar);
