@@ -61,6 +61,10 @@ jobs:
           "$build/solar-views"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/network_diagnostics.cpp -o "$build/network-diagnostics"
           "$build/network-diagnostics"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc -Itools/sim/stub -I.pio/libdeps/panel/ArduinoJson/src tests/loadpoint_overview.cpp -o "$build/loadpoint-overview"
+          "$build/loadpoint-overview"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc -Itools/sim/stub tests/overview_preview.cpp src/preview.cpp -o "$build/overview-preview"
+          "$build/overview-preview"
           # Diese Tests kommen mit den jeweiligen Display-PRs hinzu.
           if [[ -f tests/backlight.cpp ]]; then
             c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/backlight.cpp -o "$build/backlight"

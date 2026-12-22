@@ -5,6 +5,7 @@
 #include "board.h"
 #include "config.h"
 #include "lang.h"
+#include "loadpoint_overview.h"
 
 static Settings s;
 static Preferences prefs;
@@ -37,6 +38,7 @@ void settings::load() {
     s.loadpointTile[i] = tile < LP_TILE_COUNT ? tile : LP_TILE_DEFAULTS[i];
   }
   s.solarViews = readSolarSettings(prefs);
+  s.loadpointOverview = overview::readEnabled(prefs);
   // Eigener, versionierter Schlüssel; ohne gespeicherten Wert bleiben alle Balken relativ.
   if (prefs.getBytesLength("pvpeaks1") == sizeof(s.solarPeaks))
     prefs.getBytes("pvpeaks1", s.solarPeaks, sizeof(s.solarPeaks));
@@ -78,6 +80,7 @@ void settings::save() {
   prefs.putBool("limit", s.chargeLimit);
   for (int i = 0; i < 3; i++) prefs.putUChar(LP_TILE_KEYS[i], s.loadpointTile[i]);
   writeSolarSettings(prefs, s.solarViews);
+  overview::writeEnabled(prefs, s.loadpointOverview);
   prefs.putBytes("pvpeaks1", s.solarPeaks, sizeof(s.solarPeaks));
   prefs.putUInt("blhz", s.backlightHz);
   prefs.putString("name", s.hostname);

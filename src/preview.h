@@ -1,6 +1,9 @@
 #pragma once
 
 #include "evcc_client.h"
+#include "config.h"
+
+struct UiView;
 
 namespace preview {
 // Liste der Beispielzustände, getrennt durch "|"
@@ -11,4 +14,30 @@ bool scene(const char* name, EvccState& p, bool& stale);
 // Beispielzustände der Solarseite (Namen beginnen mit "pv"): füllt dazu Stundenwerte, Anlagen und
 // die Stunde, zu der der Zustand passt. false, wenn es den Namen nicht gibt.
 bool solarScene(const char* name, EvccState& p, EvccSolar& solar, int8_t& hour);
+
+enum class OverviewScene { None, Reported, MissingPower };
+OverviewScene overviewScene(const char* name);
+// Set up an isolated, read-only view; leave ordinary views alone.
+bool renderOverview(OverviewScene scene, UiView& view);
+
+class Session {
+ public:
+  void begin(uint32_t now, OverviewScene scene) {
+    started_ = now;
+    running_ = true;
+    overview_ = scene;
+  }
+  void end() {
+    running_ = false;
+    overview_ = OverviewScene::None;
+  }
+  bool active(uint32_t now) const { return running_ && now - started_ < PREVIEW_DURATION_MS; }
+  bool expired(uint32_t now) const { return running_ && !active(now); }
+  OverviewScene overview(uint32_t now) const { return active(now) ? overview_ : OverviewScene::None; }
+
+ private:
+  uint32_t started_ = 0;
+  bool running_ = false;
+  OverviewScene overview_ = OverviewScene::None;
+};
 }  // namespace preview
