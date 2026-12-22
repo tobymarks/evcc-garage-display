@@ -167,6 +167,8 @@ static void testTouchPin() {
   ui::render(view);
   tapText("Test 107");
   assert(ui::pinDialogOpen());
+  // Jeder Bildschirm muss deckend sein, sonst scheinen Reste des vorherigen durch
+  assert(lv_obj_get_style_bg_opa(lv_screen_active(), LV_PART_MAIN) == LV_OPA_COVER);
   typePin();
   assert(gate->allowsPortal());
   typePin("*");

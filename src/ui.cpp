@@ -549,6 +549,7 @@ static void openPin(PinPage page) {
   scrPin = lv_obj_create(nullptr);
   lv_obj_remove_flag(scrPin, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_style_bg_color(scrPin, theme->bg, 0);
+  lv_obj_set_style_bg_opa(scrPin, LV_OPA_COVER, 0);  // ohne Theme durchsichtig: sonst bleiben Reste stehen
   lv_obj_set_style_text_color(scrPin, theme->text, 0);
   pinTitle = makeLabel(scrPin, &font_26);
   lv_label_set_text(pinTitle, page == PinPage::Enroll ? tr("Touch-PIN einrichten") :
