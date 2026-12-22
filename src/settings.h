@@ -5,10 +5,7 @@
 #include "config.h"
 #include "pv_scaling.h"
 #include "screen_schedule.h"
-
-// Ladepunktnummern liegen in 1…99. 0 folgt dem ersten Eintrag der Ladepunktliste.
-constexpr uint8_t START_SOLAR = 100;
-constexpr uint8_t SOLAR_LAST = MAX_LOADPOINTS;
+#include "solar_views.h"
 
 struct Settings {
   String evccHost;
@@ -23,21 +20,19 @@ struct Settings {
   uint16_t decoYear;  // Jahr, in dem die Frage nach der Weihnachtsdeko erledigt ist (beantwortet oder zu oft übergangen)
   uint16_t decoOffYear;  // am Display mit „Ausschalten“ beantwortet: seasonDeco ist nur bis zum Ende dieser Weihnachtszeit aus; 0 = nein
   uint8_t screenTimeoutMin;  // 0 = Bildschirm immer an
+  bool keepScreenOnWhileCharging;
   screen::Window screenWindow;
   bool autoUpdate;           // neue Firmware selbst installieren
   bool boostButton;          // Akku-Anzeige oben schaltet im Modus Smart Battery Boost
   uint8_t brightnessPct;     // Helligkeit 10–100 %
   bool vehicleSwitch;        // Fahrzeugzeile antippen wechselt das Fahrzeug
   bool chargeLimit;          // Ladelimit neben der Fahrzeugzeile anzeigen und per Antippen einstellen
+  bool touchPinSetup;        // Touch-PIN am Display einrichten erlauben; eine gesetzte PIN gilt unabhängig davon
+  bool phaseSwitch;          // Phasenwahl (Auto/1P/3P) in den Lade-Einstellungen am Display
   uint8_t loadpointTile[3];  // Kacheln bei angestecktem Fahrzeug, von links nach rechts
-  bool solarPage;            // zusätzliche Seite für Erzeugung, Tagesverlauf und Prognose
-  bool solarSurplus;         // alte Einstellung (vor dem Editor), nur noch Startwert für solarBig
-  uint8_t solarBig;          // Solarseite, große Zahl: SOLAR_BIG_…
-  uint8_t solarMid;          // Solarseite, Mitte: SOLAR_MID_…
-  uint8_t solarTile[3];      // Solarseite, Kacheln von links: SOLAR_TILE_…
-  pv::Peaks solarPeaks = {}; // optionale Nennleistung je evcc-Zähler
-  uint8_t startPage;         // 0, Ladepunktnummer oder START_SOLAR; unabhängig von der Wischreihenfolge
-  uint8_t solarPosition;     // Anzahl Ladepunkte vor der Solarseite, SOLAR_LAST = immer am Ende
+  SolarSettings solarViews;
+  bool loadpointOverview = false;
+  pv::Peaks solarPeaks = {}; // optionale Nennleistung je evcc-Zähler, gemeinsam für beide Solarseiten
   uint32_t backlightHz;      // Taktung der Hintergrundbeleuchtung ab dem Start: Schalter „Dimmen mit langsamer Taktung“ oder /backlight?hz=…&save=1 (#21)
   uint8_t language;          // Sprache der Oberfläche, siehe Lang in lang.h; ein Wechsel wirkt nach dem Neustart
   String hostname;           // Name im Heimnetz: <name>.local, Geräteliste des Routers, OTA (#47)

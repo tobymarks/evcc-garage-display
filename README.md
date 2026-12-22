@@ -61,6 +61,12 @@ echte Bild vom Display. Was evcc nicht liefert, ist dort nicht wählbar. Der Üb
 Ladepunktseite ohne Fahrzeug: Einspeisung und, sobald der Hausakku seinen Vorrang erreicht hat, auch seine
 Ladeleistung – für ein Display im Haus: Lohnt es sich gerade, die Spülmaschine einzuschalten?
 
+Unter `/settings` lässt sich mit **„Zweite Solarseite anzeigen“** eine zweite Ansicht einschalten (ab Werk aus).
+Sie folgt beim Wischen direkt auf die erste. Große Zahl, Diagramm und Kacheln werden separat eingerichtet;
+die PV-Nennleistung (kWp) aus dem ersten Editor gilt für beide. Die bisherige Startseite bleibt unverändert,
+und zwischen den Solaransichten wird nicht automatisch gewechselt. Beim Ausschalten der ersten Ansicht
+werden beide ausgeblendet, ohne ihre Einstellungen zu löschen.
+
 Mit der **Solarseite als Startseite** startet das Display dort, springt nicht
 zum Ladepunkt und behält bei Bildschirm-Timeout „nie“ die gewählte Seite bei. Die Balken unter den einzelnen
 Anlagen zeigen standardmäßig deren Leistung im Verhältnis zur gerade stärksten Anlage. Unter „Solarseite einrichten“
@@ -157,6 +163,9 @@ werden erkannt (dann `pv` / `minpv`).
   je Stunde zusammengefasst – nur, wenn die Seite eingeschaltet ist
 - Umschalten: `POST /api/loadpoints/<n>/alwayscharge/{on|off}`, `POST /api/loadpoints/<n>/mode/{smart|now|off}` sowie `POST /api/loadpoints/<n>/vehicle/<name>` bzw. `DELETE /api/loadpoints/<n>/vehicle`; Ladelimit: `POST /api/loadpoints/<n>/limitsoc/<Prozent>` bzw. `POST /api/loadpoints/<n>/limitenergy/<kWh>`
 - Netzwerk läuft in einem eigenen Task auf Kern 0, die Oberfläche bleibt dadurch flüssig
+- Phasenwahl (ab Werk aus): Ist sie unter `/settings` → „Ladepunktseite" eingeschaltet und meldet evcc eine Wallbox
+  mit automatischer Umschaltung, stehen Auto, 1P und 3P in den Lade-Einstellungen (Zahnrad), ebenso das Ladelimit:
+  `POST /api/loadpoints/<n>/phases/{0|1|3}`. Als übernommen gilt die Auswahl erst, wenn evcc sie zurückmeldet
 - CO₂-Grenze: Wenn evcc im Modus „Smart“ einen CO₂-Tarif für die Ladeplanung meldet und der Ladepunkt nicht
   vom automatischen Optimierer gesteuert wird, öffnet das Zahnrad neben dem Fahrzeug die Lade-Einstellungen.
   Dort stehen die CO₂-Grenze und, falls verfügbar und eingeschaltet, das Ladelimit. Ohne CO₂-Tarif lässt sich
@@ -228,7 +237,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
 
 - **Einstellungen im Heimnetz:** im Browser `http://evcc-garage.local:8080` aufrufen (leitet auf `/settings`).
   Unter „Ladepunktseite" und „Solarseite" lässt sich ein- und ausschalten, was das Display zeigt und was sich
-  antippen lässt (Fahrzeug wechseln, Ladelimit, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
+  antippen lässt (Fahrzeug wechseln, Ladelimit, Phasenwahl, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
   aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, saisonale Deko, Helligkeit und Bildschirm-Timeout
   wirken sofort.
   Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Name im Heimnetz oder am Schalter „Dimmen mit langsamer
@@ -253,7 +262,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   speichern: das löscht das Passwort.
 - **Einstellungen am Display** (auch für ein anderes WLAN): „Garage" oben links **3 Sekunden gedrückt halten** →
   das Portal `evcc-Garage` startet erneut. Antippen des Hinweises bricht ab.
-- **Touch-PIN (ab Werk aus):** Oben links kurz auf den Titel tippen, 6–10 Zeichen (`0`–`9`, `*`, `#`) eingeben und
+- **Touch-PIN (ab Werk aus):** Zuerst unter `/settings` → „System" „Touch-PIN erlauben" einschalten. Dann oben links kurz auf den Titel tippen, 6–10 Zeichen (`0`–`9`, `*`, `#`) eingeben und
   bestätigen. Aufwecken, Ablesen und Wischen bleiben möglich. Zum Ändern erst entsperren und dann die gewünschte
   Taste erneut drücken. Nach einer Minute ohne neue Berührung, beim Ausschalten des Bildschirms und nach einem
   Neustart sperrt sich der Touchscreen wieder. Die PIN gilt nur am Display, nicht im Heimnetz oder bei Zugriff auf
