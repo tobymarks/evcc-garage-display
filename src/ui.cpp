@@ -532,7 +532,7 @@ static lv_obj_t* addPinKey(const char* label, intptr_t key, int x, int y, int wi
   lv_obj_set_style_bg_color(button, theme->box, 0);
   lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
   lv_obj_add_event_cb(button, pinKey, LV_EVENT_SHORT_CLICKED, (void*)key);
-  lv_obj_t* text = makeLabel(button, &font_22);
+  lv_obj_t* text = makeLabel(button, key > 0 ? &font_22 : &font_18);
   lv_label_set_text(text, label);
   lv_obj_center(text);
   return text;
