@@ -15,6 +15,9 @@
 #include <esp_ota_ops.h>
 #include <esp_rom_crc.h>
 #include <esp_rom_sys.h>
+#include <esp_sntp.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
 #include <rom/rtc.h>
 #include <stdarg.h>
 #include <functional>
@@ -28,6 +31,7 @@
 #include "fw_version.h"
 #include "icons.h"
 #include "lang.h"
+#include "network_diagnostics.h"
 #include "preview.h"
 #include "season.h"
 #include "settings.h"
@@ -892,8 +896,11 @@ static void handlePreview() {
   web.send(200, "text/plain", "Vorschau aktiv fuer 60 s\n");
 }
 
-static volatile uint32_t wifiDisconnects = 0;
-static volatile uint8_t lastDisconnectReason = 0;
+static NetworkDiagnostics networkDiagnostics;
+// WLAN und SNTP melden aus verschiedenen Tasks. Nur Zähler und Zeiten unter der Sperre kopieren.
+static portMUX_TYPE networkDiagnosticsMux = portMUX_INITIALIZER_UNLOCKED;
+
+static uint64_t bootUptimeMs() { return esp_timer_get_time() / 1000; }
 
 // Neustart als vollständiger System-Reset. ESP.restart() setzt nur die CPU zurück; Display-Ausgabe und
 // PSRAM laufen dabei weiter, und der folgende Start blieb auf diesem Board öfter hängen, bis der
@@ -975,16 +982,40 @@ static void recordBoot() {
 // Gerät, Firmware-Plätze, letzte Starts und der letzte Absturz
 static String diagDevice() {
   const esp_reset_reason_t reason = esp_reset_reason();
+  portENTER_CRITICAL(&networkDiagnosticsMux);
+  const auto network = networkDiagnostics.snapshot();
+  const uint64_t uptimeMs = bootUptimeMs();
+  portEXIT_CRITICAL(&networkDiagnosticsMux);
   char buf[160];
   String s;
-  snprintf(buf, sizeof(buf), "Firmware %s\nLaufzeit %lu s\nNeustartgrund: %s\n", FW_VERSION, millis() / 1000,
-           resetReasonName(reason));
+  snprintf(buf, sizeof(buf), "Firmware %s\nLaufzeit %llu s\nNeustartgrund: %s\n", FW_VERSION,
+           (unsigned long long)(uptimeMs / 1000), resetReasonName(reason));
   s += buf;
-  snprintf(buf, sizeof(buf), "WLAN %d dBm, Trennungen %lu", WiFi.RSSI(), (unsigned long)wifiDisconnects);
+  snprintf(buf, sizeof(buf), "WLAN %d dBm, Trennungen %lu", WiFi.RSSI(), (unsigned long)network.disconnects);
   s += buf;
-  if (lastDisconnectReason) {
-    snprintf(buf, sizeof(buf), " (zuletzt Grund %u: %s)", lastDisconnectReason,
-             WiFi.STA.disconnectReasonName((wifi_err_reason_t)lastDisconnectReason));
+  if (network.lastDisconnectReason) {
+    snprintf(buf, sizeof(buf), " (zuletzt Grund %u: %s)", (unsigned)network.lastDisconnectReason,
+             WiFi.STA.disconnectReasonName((wifi_err_reason_t)network.lastDisconnectReason));
+    s += buf;
+  }
+  s += "\n";
+  if (network.disconnects) {
+    snprintf(buf, sizeof(buf), "Letzte WLAN-Trennung bei %llu ms seit Start\n",
+             (unsigned long long)network.lastDisconnectMs);
+    s += buf;
+  }
+  snprintf(buf, sizeof(buf), "WLAN-Wiederverbindungen (IP nach Trennung) seit Start: %lu",
+           (unsigned long)network.reacquisitions);
+  s += buf;
+  if (network.reacquisitions) {
+    snprintf(buf, sizeof(buf), ", zuletzt bei %llu ms seit Start", (unsigned long long)network.lastReacquisitionMs);
+    s += buf;
+  }
+  s += "\n";
+  snprintf(buf, sizeof(buf), "SNTP-Zeitabgleiche seit Start: %lu", (unsigned long)network.timeSyncs);
+  s += buf;
+  if (network.timeSyncs) {
+    snprintf(buf, sizeof(buf), ", zuletzt bei %llu ms seit Start", (unsigned long long)network.lastTimeSyncMs);
     s += buf;
   }
   s += "\n";
@@ -2037,6 +2068,11 @@ static void startWebServer() {
 
 static void startNetworkServices() {
   if (!timeStarted) {
+    esp_sntp_set_time_sync_notification_cb([](struct timeval*) {
+      portENTER_CRITICAL(&networkDiagnosticsMux);
+      networkDiagnostics.onTimeSync(bootUptimeMs());
+      portEXIT_CRITICAL(&networkDiagnosticsMux);
+    });
     configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
     timeStarted = true;
   }
@@ -2093,6 +2129,20 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // kein Modem-Sleep am Netzteil: verhindert verpasste Schlüsselwechsel im WLAN
   WiFi.setAutoReconnect(true);
+  WiFi.onEvent(
+      [](WiFiEvent_t, WiFiEventInfo_t info) {
+        portENTER_CRITICAL(&networkDiagnosticsMux);
+        networkDiagnostics.onStationDisconnected(bootUptimeMs(), info.wifi_sta_disconnected.reason);
+        portEXIT_CRITICAL(&networkDiagnosticsMux);
+      },
+      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent(
+      [](WiFiEvent_t) {
+        portENTER_CRITICAL(&networkDiagnosticsMux);
+        networkDiagnostics.onStationGotIp(bootUptimeMs());
+        portEXIT_CRITICAL(&networkDiagnosticsMux);
+      },
+      ARDUINO_EVENT_WIFI_STA_GOT_IP);
   setupPortal();
   if (wm.autoConnect(PORTAL_AP_NAME)) {
     ui::showMain();
@@ -2104,13 +2154,6 @@ void setup() {
              PORTAL_AP_NAME);
     ui::showMessage(ICON_WIFI_OFF, tr("WLAN einrichten"), text);
   }
-  WiFi.onEvent(
-      [](WiFiEvent_t, WiFiEventInfo_t info) {
-        wifiDisconnects = wifiDisconnects + 1;
-        lastDisconnectReason = info.wifi_sta_disconnected.reason;
-      },
-      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-
   evcc::begin();
   showStartPage();
   updater::begin();
