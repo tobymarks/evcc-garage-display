@@ -200,6 +200,14 @@ werden erkannt (dann `pv` / `minpv`).
   Netz, solange der Preis höchstens so hoch ist. „Keine Grenze“ entfernt sie wieder. Gesetzt wird erst mit
   „Speichern“: `POST /api/loadpoints/<n>/smartcostlimit/<Preis>` bzw. `DELETE /api/loadpoints/<n>/smartcostlimit`;
   hat sich die Grenze inzwischen in evcc geändert, überschreibt das Display sie nicht
+- Ladeplan (ab Werk aus): Ist er unter `/settings` → „Ladepunktseite“ eingeschaltet, steht er in den
+  Lade-Einstellungen (Zahnrad) oben, sobald ein Fahrzeug angesteckt und der Ladepunkt nicht aus ist. Einstellbar sind
+  die Abfahrt in den nächsten 24 Stunden und das Ladeziel: in Prozent, wenn evcc Ladestand und Akkugröße kennt, sonst
+  in kWh. „Kein Plan“ entfernt ihn. Die Statuszeile zeigt den nächsten Plan, z. B. „Ladeplan: 80 % bis morgen 07:00“,
+  und warnt, wenn evcc das Ziel erst später erreicht. Wann geladen wird, entscheidet evcc; ein Ziel über dem Ladelimit
+  gilt für den Plan trotzdem. Wiederkehrende Pläne werden angezeigt, aber nur in evcc eingestellt.
+  Prozent: `POST /api/vehicles/<name>/plan/soc/<Prozent>/<Zeit>`, kWh: `POST /api/loadpoints/<n>/plan/energy/<kWh>/<Zeit>`,
+  Entfernen jeweils mit `DELETE` ohne Werte
 - Eine Taste zeigt den neuen Modus erst voll an, wenn evcc ihn bestätigt hat (vorher halbtransparent)
 
 ## Flashen
@@ -339,6 +347,10 @@ Screenshots der Website in `site/img`. Braucht clang und einmal `pio run`.
 Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktionen sind Schalter unter
 `/settings`.
 
+- **24.12.2026**
+  - Ladeplan am Display einstellen (ab Werk aus): Abfahrt und Ladeziel festlegen, ändern und entfernen. Die Statuszeile
+    zeigt, bis wann das Auto geladen sein soll, und warnt, wenn die Zeit nicht reicht. Einschalten unter `/settings` →
+    „Ladepunktseite“ (#121).
 - **23.12.2026**
   - Preisgrenze am Display einstellen: Mit einem dynamischen Stromtarif in evcc öffnet im Modus Smart das Zahnrad
     neben dem Fahrzeug die Lade-Einstellungen. Dort lässt sich die Preisgrenze setzen, ändern und entfernen (#94).

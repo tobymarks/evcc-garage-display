@@ -4,6 +4,7 @@
 #include "circuit_capacity.h"
 #include "pv_scaling.h"
 
+#include "charge_plan.h"
 #include "co2_limit.h"
 #include "price_limit.h"
 #include "grid_price.h"
@@ -53,6 +54,9 @@ struct EvccState {
   char pvAction[12] = "";
   uint32_t pvRemaining = 0;   // s
   bool planActive = false;
+  chargeplan::Plan plan;      // einmaliger Plan, am Display einstellbar
+  chargeplan::Plan nextPlan;  // danach lädt evcc als Nächstes, auch ein wiederkehrender
+  uint32_t planOverrun = 0;   // s, um die das Ziel nach evccs Rechnung zu spät erreicht wird
   bool smartCostActive = false;
   bool smartCostCo2 = false;  // die Grenze gilt für CO2 statt für den Preis
   uint32_t smartCostIn = 0;   // s bis zum nächsten Zeitfenster unter der Grenze laut evcc (0 = keins bekannt)
@@ -106,7 +110,7 @@ struct EvccVehicles {
 };
 
 enum class CommandResult : uint8_t { None, Ok, Failed };
-enum class Command : uint8_t { Mode, Boost, Vehicle, Limit, Co2, Price, Phases, Count };
+enum class Command : uint8_t { Mode, Boost, Vehicle, Limit, Co2, Price, Phases, Plan, Count };
 
 // Zuletzt ausgeführter Befehl einer Art an einem Ladepunkt
 struct CommandStatus {
@@ -147,6 +151,9 @@ uint32_t requestCo2(uint8_t index, double before, int value, uint32_t session);
 // Preisgrenze in Tausendsteln der Hauptwährung, pricelimit::NONE = entfernen
 uint32_t requestPrice(uint8_t index, const pricelimit::Limit& before, int milli, uint32_t session);
 uint32_t requestPhases(uint8_t index, int before, int value, uint32_t session);
+// Ladeplan setzen (target.time = 0 entfernt ihn); vehicle = Fahrzeug, für das er am Display eingestellt wurde
+uint32_t requestPlan(uint8_t index, const chargeplan::Plan& before, const chargeplan::Plan& target, const char* vehicle,
+                     uint32_t session);
 CommandStatus status(Command command, uint8_t index);
 // Kleinster bisher freier Stack des Netzwerk-Tasks in Byte (für /diag)
 uint32_t stackFree();

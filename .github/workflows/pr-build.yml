@@ -55,6 +55,8 @@ jobs:
           "$build/co2-limit"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/price_limit.cpp -o "$build/price-limit"
           "$build/price-limit"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/charge_plan.cpp src/timezones.cpp -o "$build/charge-plan"
+          "$build/charge-plan"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/phase_selection.cpp -o "$build/phase-selection"
           "$build/phase-selection"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/charge_hints.cpp -o "$build/charge-hints"

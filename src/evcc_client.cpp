@@ -10,6 +10,7 @@
 #include "co2_state.h"
 #include "loadpoint_overview.h"
 #include "phase_state.h"
+#include "plan_state.h"
 #include "price_state.h"
 #include "settings.h"
 #include "solar_hours.h"
@@ -41,6 +42,11 @@ struct PhasesRequest {
   int value;
   uint32_t requestedMs;
 };
+struct PlanRequest {
+  chargeplan::Plan before, target;
+  char vehicle[VEHICLE_NAME_LEN];
+  uint32_t requestedMs;
+};
 // Je Art und Ladepunkt nur der zuletzt angefragte Befehl
 struct Slot {
   uint32_t wantedId = 0;  // 0 = nichts zu tun
@@ -53,6 +59,7 @@ struct Slot {
   Co2Request co2{};
   PriceRequest price{};
   PhasesRequest phases{};
+  PlanRequest plan{};
   CommandStatus done;
 };
 static Slot slots[(int)Command::Count][MAX_LOADPOINTS];
@@ -127,6 +134,9 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   strlcpy(s.pvAction, lp["pvAction"] | "", sizeof(s.pvAction));
   s.pvRemaining = (uint32_t)(lp["pvRemaining"] | 0.0f);
   s.planActive = lp["planActive"] | false;
+  s.plan = chargeplan::parse(root, lp);
+  s.nextPlan = chargeplan::parseNext(lp);
+  s.planOverrun = (uint32_t)(lp["planOverrun"] | 0.0f);
   s.smartCostActive = lp["smartCostActive"] | false;
   s.smartCostCo2 = !strcmp(root["smartCostType"] | "", "co2");
   if (!s.smartCostActive)
@@ -460,6 +470,24 @@ static bool setPhases(uint8_t index, PhasesRequest request, uint32_t session) {
          post(index, path) == HTTP_CODE_OK;
 }
 
+static bool setPlan(uint8_t index, const PlanRequest& request, uint32_t session) {
+  if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
+      millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS)
+    return false;
+  const EvccState& s = shared[index];  // nur dieser Task schreibt shared
+  char path[48];
+  if (strcmp(s.vehicleName, request.vehicle) ||  // inzwischen ein anderes Auto: der Plan galt nicht ihm
+      !chargeplan::prepareWrite(path, sizeof(path), s.plan, request.before, request.target, time(nullptr)) ||
+      !allowTouchDispatch(session))  // die Abfrage kann bis nach der Sperre dauern
+    return false;
+  const String url =
+      (request.target.soc ? serverUrl + "/api/vehicles/" + urlEncode(request.vehicle) : baseUrl[index]) + path;
+  const char* method = request.target.time ? "POST" : "DELETE";
+  const int code = httpRequest(url, method, nullptr);
+  log_i("%s %s -> %d", method, url.c_str(), code);
+  return code == HTTP_CODE_OK;
+}
+
 static void task(void*) {
   uint32_t lastPoll = 0;
   uint32_t nextSolar = 0;  // 0 = beim nächsten Durchlauf
@@ -479,6 +507,7 @@ static void task(void*) {
         const Co2Request co2 = slot.co2;
         const PriceRequest price = slot.price;
         const PhasesRequest phases = slot.phases;
+        const PlanRequest plan = slot.plan;
         slot.wantedId = 0;
         xSemaphoreGive(lock);
         if (!id) continue;
@@ -493,6 +522,7 @@ static void task(void*) {
             case Command::Co2: ok = setCo2(i, co2, session); break;
             case Command::Price: ok = setPrice(i, price, session); break;
             case Command::Phases: ok = setPhases(i, phases, session); break;
+            case Command::Plan: ok = setPlan(i, plan, session); break;
             default: break;
           }
           lastPoll = 0;  // sofort neuen Zustand holen
@@ -535,12 +565,12 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
   }
   // Ältere evcc-Versionen liefern Akku und Netz als batterySoc, batteryPower und gridPower,
   // neuere unter battery.soc, battery.power und grid.power
-  char jq[2048];
+  char jq[2304];
   const int jqLen = snprintf(jq, sizeof(jq),
            "{lps:[.loadpoints[%s]|if . then {title,mode,alwaysCharge,chargePower,charging,connected,chargedEnergy,"
            "chargeDuration,phasesActive,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
            "limitSoc:(.effectiveLimitSoc // .limitSoc),vehicleLimitSoc,limitEnergy,pvAction,pvRemaining,"
-           "planActive,smartCostActive,smartCostNextStart,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
+           "planActive,planTime,planEnergy,planOverrun,effectivePlanTime,effectivePlanSoc,smartCostActive,smartCostNextStart,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
            "chargerPhases1p3p,chargerSinglePhase,chargerFeatureHeating} + "
            "with_entries(select(.key==\"smartCostLimit\" or .key==\"optimizerControlled\")) else null end],"
            "smartCostType,smartCostAvailable,green:.greenShareLoadpoints,pv:.pvPower,home:.homePower,"
@@ -553,7 +583,8 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
            "circuits:(try (if (.circuits|type)==\"object\" then [.circuits|to_entries[]|{n:.key,t:.value.title,pr:.value.parent,"
            "p:.value.power,a:.value.current,ap:(.value|has(\"current\")),"
            "mp:.value.maxPower,ma:.value.maxCurrent}] else null end) catch null),"
-           "veh:(try [.vehicles|to_entries[]|{n:.key,t:.value.title,o:any(.value.features[]?;.==\"Offline\")}] catch []),"
+           "veh:(try [.vehicles|to_entries[]|{n:.key,t:.value.title,o:any(.value.features[]?;.==\"Offline\"),"
+           "c:.value.capacity,pt:.value.plan.time,ps:.value.plan.soc}] catch []),"
            "cur:.currency,gp:%s,ver:.version}",
            lps.c_str(), gridprice::JQ);
   if (jqLen >= (int)sizeof(jq)) log_e("jq-Filter abgeschnitten (%d Zeichen)", jqLen);
@@ -639,6 +670,14 @@ uint32_t evcc::requestPhases(uint8_t index, int before, int value, uint32_t sess
   const PhasesRequest change{before, value, millis()};
   return request(Command::Phases, index, session,
                  [](Slot& s, const void* v) { s.phases = *static_cast<const PhasesRequest*>(v); }, &change);
+}
+
+uint32_t evcc::requestPlan(uint8_t index, const chargeplan::Plan& before, const chargeplan::Plan& target,
+                           const char* vehicle, uint32_t session) {
+  PlanRequest change{before, target, "", millis()};
+  strlcpy(change.vehicle, vehicle, sizeof(change.vehicle));
+  return request(Command::Plan, index, session,
+                 [](Slot& s, const void* v) { s.plan = *static_cast<const PlanRequest*>(v); }, &change);
 }
 
 CommandStatus evcc::status(Command command, uint8_t index) {
