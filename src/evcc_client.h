@@ -5,6 +5,7 @@
 #include "pv_scaling.h"
 
 #include "co2_limit.h"
+#include "price_limit.h"
 #include "grid_price.h"
 #include "phase_selection.h"
 
@@ -55,6 +56,7 @@ struct EvccState {
   bool smartCostActive = false;
   bool smartCostCo2 = false;  // die Grenze gilt für CO2 statt für den Preis
   uint32_t smartCostIn = 0;   // s bis zum nächsten Zeitfenster unter der Grenze laut evcc (0 = keins bekannt)
+  pricelimit::Limit priceLimit;  // Preisgrenze, nur bei einem Preistarif
   co2::Limit co2Limit;       // g/kWh, -1 = nicht gesetzt; 0 ist ein gültiger Wert
   bool hasBoost = false;      // evcc kennt Battery Boost
   bool batteryBoost = false;  // Hausakku hilft im Modus Smart beim Laden
@@ -104,7 +106,7 @@ struct EvccVehicles {
 };
 
 enum class CommandResult : uint8_t { None, Ok, Failed };
-enum class Command : uint8_t { Mode, Boost, Vehicle, Limit, Co2, Phases, Count };
+enum class Command : uint8_t { Mode, Boost, Vehicle, Limit, Co2, Price, Phases, Count };
 
 // Zuletzt ausgeführter Befehl einer Art an einem Ladepunkt
 struct CommandStatus {
@@ -142,6 +144,8 @@ uint32_t requestVehicle(uint8_t index, const char* name, uint32_t session);
 // Ladelimit setzen: in Prozent (limitsoc) oder als Energie dieser Ladung in kWh (limitenergy, 0 = keins)
 uint32_t requestLimit(uint8_t index, bool energy, float value, uint32_t session);
 uint32_t requestCo2(uint8_t index, double before, int value, uint32_t session);
+// Preisgrenze in Tausendsteln der Hauptwährung, pricelimit::NONE = entfernen
+uint32_t requestPrice(uint8_t index, const pricelimit::Limit& before, int milli, uint32_t session);
 uint32_t requestPhases(uint8_t index, int before, int value, uint32_t session);
 CommandStatus status(Command command, uint8_t index);
 // Kleinster bisher freier Stack des Netzwerk-Tasks in Byte (für /diag)

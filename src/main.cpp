@@ -92,6 +92,7 @@ static char vehicleTargetName[MAX_LOADPOINTS][VEHICLE_NAME_LEN];
 static char vehicleTargetTitle[MAX_LOADPOINTS][32];
 static float limitTarget[MAX_LOADPOINTS];
 static int co2Target[MAX_LOADPOINTS];
+static int priceTarget[MAX_LOADPOINTS];  // Tausendstel der Hauptwährung oder pricelimit::NONE
 static int phaseTarget[MAX_LOADPOINTS];
 static bool limitTargetEnergy[MAX_LOADPOINTS];  // Limit in kWh statt in Prozent
 static uint32_t vehicleSendAt[MAX_LOADPOINTS];  // erst abschicken, wenn nicht weitergetippt wird
@@ -493,6 +494,19 @@ static void onCo2Selected(double before, int value) {
   startPending(Command::Co2, current, evcc::requestCo2(current, before, value, touchLock->generation()));
 }
 
+static void onPriceSelected(const pricelimit::Limit& before, int milli) {
+  if (!touchLock->allows(millis())) return;
+  lastActivity = millis();
+  const EvccState& st = states[current];
+  if (previewActive() || overviewShown || loadManagementShown || solarShown != SolarView::None || !st.valid ||
+      !st.priceLimit.supported || millis() - st.updatedMs > STALE_AFTER_MS || pending(Command::Mode, current).active ||
+      pending(Command::Price, current).active || !pricelimit::same(st.priceLimit, before) ||
+      pricelimit::confirmed(before, milli))
+    return;
+  priceTarget[current] = milli;
+  startPending(Command::Price, current, evcc::requestPrice(current, before, milli, touchLock->generation()));
+}
+
 static void onPhasesSelected(uint8_t index, int before, int value) {
   if (!touchLock->allows(millis())) return;
   lastActivity = millis();
@@ -797,6 +811,9 @@ static void updateState() {
     if ((e = checkPending(Command::Co2, i, co2::confirmed(st.co2Limit, co2Target[i]),
                           TR_KEY("CO2-Grenze nicht bestätigt"), TR_KEY("CO2-Grenze nicht bestätigt"))))
       error = e;
+    if ((e = checkPending(Command::Price, i, pricelimit::confirmed(st.priceLimit, priceTarget[i]),
+                          TR_KEY("Preisgrenze nicht bestätigt"), TR_KEY("Preisgrenze nicht bestätigt"))))
+      error = e;
     if ((e = checkPending(Command::Phases, i, phases::matches(st.phaseSelection, phaseTarget[i]),
                           TR_KEY("Phasenwahl nicht bestätigt"), TR_KEY("Phasenwahl nicht bestätigt"))))
       error = e;
@@ -934,6 +951,8 @@ static void updateState() {
     v.pendingLimit = !preview && pending(Command::Limit, current).active ? limitTarget[current] : -1;
     v.co2Button = !preview;
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
+    v.priceButton = !preview;
+    v.pendingPrice = !preview && pending(Command::Price, current).active;
     v.phasesButton = !preview && settings::get().phaseSwitch;
     v.pinSetup = !preview && settings::get().touchPinSetup;
     v.pendingPhases = !preview && pending(Command::Phases, current).active;
@@ -2348,7 +2367,7 @@ void setup() {
   lastActivity = millis();
 
   ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected,
-            onPhasesSelected);
+            onPhasesSelected, onPriceSelected);
   ui::onMessageTap(closeSettings);
   ui::onDecoAnswer(onDecoAnswer);
   ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), tr("WLAN-Verbindung wird aufgebaut"));
