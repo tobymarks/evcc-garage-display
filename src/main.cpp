@@ -24,6 +24,7 @@
 #include <rom/rtc.h>
 #include <stdarg.h>
 #include <functional>
+#include <new>
 #include <lvgl.h>
 
 #include "backlight.h"
@@ -870,7 +871,9 @@ static void updateState() {
     dirty = false;
     const bool preview = previewSession.active(nowMs);
     const bool example = preview && !previewLive;  // Beispielzustand statt der echten Daten
-    UiView v;
+    // Nicht auf dem Stack: Mit den Stromkreisen ist der Zustand fast 2 KB groß, die Loop-Task hat nur 8 KB
+    static UiView v;
+    new (&v) UiView();
     strlcpy(v.clock, clock, sizeof(v.clock));
     if (preview::renderOverview(previewSession.overview(nowMs), v)) {
       ui::render(v);  // keine echten Ladepunkte oder Wischreihenfolge in dieser Vorschau
