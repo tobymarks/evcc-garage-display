@@ -1235,9 +1235,9 @@ static void testChargePlan(bool english) {
   ui::render(view);
 
   open(row);
-  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 80 %", "Leave tomorrow 07:00 · target 80%")));
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 80 %", "By tomorrow 07:00 · target 80%")));
   click(none);  // es gibt noch keinen Plan: gesperrt
-  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 80 %", "Leave tomorrow 07:00 · target 80%")));
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 80 %", "By tomorrow 07:00 · target 80%")));
   // Jede Beschriftung passt in ihre Taste
   for (const std::string& text : {std::string("-1 h"), std::string("-15 min"), std::string("+15 min"), std::string("+1 h"), none, save}) {
     const auto box = boundsOf(lv_obj_get_parent(label(text))), inner = boundsOf(label(text));
@@ -1265,7 +1265,7 @@ static void testChargePlan(bool english) {
   assert(planCalls == 1 && label(save));
   click(none);
   click(tr2("-5 %", "-5%"));  // ein Schritt nimmt „Kein Plan“ zurück
-  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 75 %", "Leave tomorrow 07:00 · target 75%")));
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 75 %", "By tomorrow 07:00 · target 75%")));
   click(none);
   click(save);
   assert(planCalls == 2 && requestedPlan.supported && !requestedPlan.time && planBefore.time == seven);
@@ -1339,9 +1339,15 @@ static void testChargePlan(bool english) {
   click(tr2("Ladeplan: morgen 07:00, 12,5 kWh", "Plan: tomorrow 07:00, 12.5 kWh"));
   click("+10");
   click("-1");
-  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 22 kWh", "Leave tomorrow 07:00 · target 22 kWh")));
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 22 kWh", "By tomorrow 07:00 · target 22 kWh")));
   click(save);
   assert(planCalls == 3 && !requestedPlan.soc && requestedPlan.goal == 22 && planBefore.goal == 12.5f);
+
+  s.plan.goal = 200;  // längster Text der Auswahl wird nicht abgeschnitten
+  ui::render(view);
+  open(tr2("Ladeplan: morgen 07:00, 200 kWh", "Plan: tomorrow 07:00, 200 kWh"));
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 200 kWh", "By tomorrow 07:00 · target 200 kWh")));
+  click(tr2("Zurück", "Back"));
 
   view.now = 0;  // ohne Uhrzeit kein Plan
   ui::render(view);

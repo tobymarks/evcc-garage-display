@@ -30,7 +30,7 @@ static const lang::Pair PAIRS[] = {
     {"Ladeplan", "Charging plan"},
     {"Kein Plan", "No plan"},
     {"Ladeplan: %s, %s", "Plan: %s, %s"},
-    {"Abfahrt %s · Ziel %s", "Leave %s · target %s"},
+    {"Abfahrt %s · Ziel %s", "By %s · target %s"},
     {"Ladeplan: %s bis %s", "Plan: %s by %s"},
     {"Ladeplan: Ziel erst %s", "Plan: late, done %s"},
     {"Lädt · Ziel erst %s", "Charging · late, done %s"},
