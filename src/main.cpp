@@ -39,6 +39,7 @@
 #include "preview.h"
 #include "season.h"
 #include "settings.h"
+#include "solar_auto.h"
 #include "sun.h"
 #include "touch_pin.h"
 #include "ui.h"
@@ -73,6 +74,7 @@ static EvccVehicles vehicles;  // in evcc angelegte Fahrzeuge
 static EvccSolar solar;          // Stundenwerte und Anlagen für die Solarseite
 static circuit::List circuits;
 static SolarView solarShown = SolarView::None;
+static SolarAuto solarAuto;  // automatischer Wechsel zwischen den Solarseiten (#79)
 static bool overviewShown = false;
 static bool loadManagementShown = false;
 // Ist die Solarseite die Startseite, kehrt das Display so lange nach der letzten Berührung zu ihr zurück
@@ -220,6 +222,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!twoLoadpoints.isEmpty()) s.loadpointOverview = twoLoadpoints.toInt() != 0;
   const String secondSolarPage = value("solar2");
   if (!secondSolarPage.isEmpty()) s.solarViews.secondEnabled = secondSolarPage.toInt() != 0;
+  const String solarSwitch = value("solarauto");
+  if (!solarSwitch.isEmpty()) s.solarViews.setAutoSwitch(solarSwitch.toInt());
   const String startPage = value("startpage"), solarPosition = value("solarpos");
   if (startPage.length()) s.solarViews.startPage = constrain(startPage.toInt(), 0, START_SOLAR);
   if (solarPosition.length()) s.solarViews.position = constrain(solarPosition.toInt(), 0, SOLAR_LAST);
@@ -525,7 +529,7 @@ static void showStartPage() {
   uint8_t index = 0;  // auch wenn der gespeicherte Ladepunkt aus der Liste entfernt wurde
   for (uint8_t i = 0; i < s.loadpointCount; ++i)
     if (s.loadpoints[i] == s.solarViews.startPage) index = i;
-  const SolarView solar = s.solarViews.homeSolarView();
+  const SolarView solar = startsOnSolar() ? solarAuto.home(s.solarViews.switching()) : SolarView::None;
   if (!overviewShown && !loadManagementShown && solarShown == solar && (solar != SolarView::None || current == index))
     return;
   overviewShown = false;
@@ -565,6 +569,7 @@ static void onSwipe(int delta) {
   lastActivity = millis();
   DisplayPage page;
   if (!pageOrder().swipe(current, solarShown, delta, page, overviewShown, loadManagementShown)) return;
+  solarAuto.swiped(millis());
   if (page.overview) {
     overviewShown = true;
     loadManagementShown = false;
@@ -824,9 +829,19 @@ static void updateState() {
       lastActivity = millis();
     }
   }
-  // Nicht wegspringen während der Bedienung, von der Solar-Startseite oder von der zweiten Solaransicht.
-  if (jumpTo >= 0 && !inUse && !overviewShown && !loadManagementShown && solarShown != SolarView::Secondary &&
-      !(solarShown == SolarView::Primary && startsOnSolar())) showLoadpoint(jumpTo);
+  // Nicht wegspringen während der Bedienung, von der Solar-Startseite oder von der zweiten Solaransicht. Wechseln die
+  // Solarseiten von selbst, gilt für die zweite dasselbe wie für die erste.
+  const SolarSwitch solarSwitch = settings::get().solarViews.switching();
+  const bool mayLeave = solarShown == SolarView::None ||
+                        ((solarShown == SolarView::Primary || solarSwitch != SolarSwitch::Manual) && !startsOnSolar());
+  if (jumpTo >= 0 && !inUse && !overviewShown && !loadManagementShown && mayLeave) showLoadpoint(jumpTo);
+  const EvccState& site = states[current];
+  solarAuto.observe(site.valid && site.updatedMs && millis() - site.updatedMs <= STALE_AFTER_MS, site.pvPower, millis());
+  if (!previewActive()) {
+    const SolarView next = solarAuto.next(solarSwitch, solarShown, brightness != 0, millis());
+    const bool fingerDown = touched && millis() - touched < 3000;  // nicht mitten im Wischen
+    if (next != solarShown && !fingerDown) showSolar(next);
+  }
   if (flashMsg && (int32_t)(millis() - flashUntil) > 0) {
     flashMsg = nullptr;
     dirty = true;
@@ -1284,11 +1299,12 @@ static String diagDetails() {
            st.screenTimeoutMin ? "" : " (immer an)");
   s += buf;
   snprintf(buf, sizeof(buf),
-           "Battery Boost %s, Fahrzeugwechsel %s, Ladelimit %s, Phasenwahl %s, Solarseite %s (Bausteine %u/%u/%u-%u-%u, Position %d), "
+           "Battery Boost %s, Fahrzeugwechsel %s, Ladelimit %s, Phasenwahl %s, Solarseite %s (Bausteine %u/%u/%u-%u-%u, Position %d, Wechsel %u), "
            "Passwort gesetzt %s, Standort gesetzt %s, Sprache %s, eigener Name im Heimnetz %s\n",
            yesNo(st.boostButton), yesNo(st.vehicleSwitch), yesNo(st.chargeLimit), yesNo(st.phaseSwitch), yesNo(st.solarViews.enabled),
            st.solarViews.primary.big, st.solarViews.primary.mid, st.solarViews.primary.tile[0],
            st.solarViews.primary.tile[1], st.solarViews.primary.tile[2], pageOrder().solarPosition() + 1,
+           (unsigned)st.solarViews.switching(),
            yesNo(!st.password.isEmpty()), yesNo(st.latitude != 0 || st.longitude != 0), lang::code(),
            yesNo(st.hostname != HOSTNAME));
   s += buf;
@@ -1491,7 +1507,7 @@ function l(){b.textContent='{{Lädt …}}';i.onload=()=>{i.hidden=false;b.textCo
 i.onerror=()=>{b.textContent='{{Erneut versuchen}}'};i.src='/screenshot.bmp?'+Date.now()}
 b.onclick=l;if(location.search.includes('saved'))setTimeout(l,800)</script>
 <script>{const f=document.forms[0],$=s=>document.querySelector(s),bt=$('.bar button'),dn=$('#dirty');
-const sync=()=>{$('#solarsub').disabled=!$('input[name=solar]').checked;$('#loc').hidden=$('#theme').value!='0'};
+const sync=()=>{$('#solarsub').disabled=!$('input[name=solar]').checked;$('#solarauto').disabled=!$('input[name=solar2]').checked;$('#loc').hidden=$('#theme').value!='0'};
 const home=$('#startpage'),pos=$('#solarpos'),lp=$('#lp'),originalPos=pos.value;
 function pageChoices(homeValue,posValue){
   const last=Number(pos.options[0].value);
@@ -1696,6 +1712,16 @@ static void handleSettings() {
   h += toggle("solar2", s.solarViews.secondEnabled, tr("Zweite Solarseite anzeigen"),
               tr("Beim Wischen direkt nach der ersten Solarseite. Beide Seiten nutzen dieselbe PV-Nennleistung (kWp)."));
   h += String("<p><a class=\"plain\" href=\"/solar2\" id=\"tosolar2\">") + tr("Zweite Solarseite einrichten") + "</a></p>";
+  h += field("solarauto", tr("Zwischen den Solarseiten wechseln"),
+             tr("Nach Erzeugung: Mit Solarstrom ist die erste Seite zu sehen, ohne die zweite. Nach dem Wischen bleibt "
+                "die gewählte Seite eine Minute stehen.")) +
+       "<select id=\"solarauto\" name=\"solarauto\">";
+  static const char* const switchChoices[] = {TR_KEY("Nur durch Wischen"), TR_KEY("Nach Erzeugung"), TR_KEY("Alle 15 Sekunden"),
+                                              TR_KEY("Alle 30 Sekunden"), TR_KEY("Alle 60 Sekunden")};
+  static_assert(sizeof(switchChoices) / sizeof(switchChoices[0]) == (size_t)SolarSwitch::Count, "Auswahl unvollständig");
+  for (int i = 0; i < (int)SolarSwitch::Count; i++)
+    h += option(i, (int)s.solarViews.autoSwitch, tr(switchChoices[i]));
+  h += "</select>";
   h += "</fieldset>";
 
   h += String("<h2>") + tr("Lastmanagement") + "</h2>";

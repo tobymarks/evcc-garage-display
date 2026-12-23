@@ -9,6 +9,8 @@ constexpr uint8_t SOLAR_LAST = MAX_LOADPOINTS;
 constexpr int MAX_DISPLAY_PAGES = MAX_LOADPOINTS + 3;
 
 enum class SolarView : uint8_t { None, Primary, Secondary };
+// Wechsel zwischen den beiden Solarseiten; die Nummern stehen in den Einstellungen
+enum class SolarSwitch : uint8_t { Manual, Production, Every15, Every30, Every60, Count };
 
 struct SolarLayout {
   uint8_t big, mid, tile[3];
@@ -17,12 +19,19 @@ struct SolarLayout {
 struct SolarSettings {
   bool enabled = false;
   bool secondEnabled = false;
+  SolarSwitch autoSwitch = SolarSwitch::Manual;
   uint8_t startPage = 0;
   uint8_t position = SOLAR_LAST;
   SolarLayout primary = {SOLAR_BIG_PV, SOLAR_MID_AUTO, {SOLAR_TILE_TODAY, SOLAR_TILE_REST, SOLAR_TILE_TOMORROW}};
   SolarLayout secondary = {SOLAR_BIG_HOME, SOLAR_MID_FLOW, {SOLAR_TILE_PV, SOLAR_TILE_GRID, SOLAR_TILE_BATTERY}};
 
   SolarView homeSolarView() const { return enabled && startPage == START_SOLAR ? SolarView::Primary : SolarView::None; }
+  SolarSwitch switching() const { return enabled && secondEnabled ? autoSwitch : SolarSwitch::Manual; }
+  bool setAutoSwitch(int value) {
+    if (value < 0 || value >= static_cast<int>(SolarSwitch::Count)) return false;
+    autoSwitch = static_cast<SolarSwitch>(value);
+    return true;
+  }
   SolarLayout& layout(SolarView view) { return view == SolarView::Secondary ? secondary : primary; }
   const SolarLayout& layout(SolarView view) const { return view == SolarView::Secondary ? secondary : primary; }
 };
@@ -56,6 +65,7 @@ SolarSettings readSolarSettings(Preferences& prefs) {
   SolarSettings out;
   out.enabled = prefs.getBool("solar", false);
   out.secondEnabled = prefs.getBool("solar2", false);
+  out.setAutoSwitch(prefs.getUChar("solarauto", 0));
   const bool first = prefs.getBool("solar1st", false);
   out.startPage = prefs.getUChar("startpage", first ? START_SOLAR : 0);
   out.position = prefs.getUChar("solarpos", first ? 0 : SOLAR_LAST);
@@ -69,6 +79,7 @@ template <class Preferences>
 void writeSolarSettings(Preferences& prefs, const SolarSettings& settings) {
   prefs.putBool("solar", settings.enabled);
   prefs.putBool("solar2", settings.secondEnabled);
+  prefs.putUChar("solarauto", static_cast<uint8_t>(settings.autoSwitch));
   prefs.putUChar("startpage", settings.startPage);
   prefs.putUChar("solarpos", settings.position);
   // Alte Firmware kann nach einem Rollback weiterhin die erste Solarseite lesen.

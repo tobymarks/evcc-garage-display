@@ -64,7 +64,11 @@ static void testPersistence() {
   old = readSolarSettings(prefs);
   assert(old.enabled && !old.secondEnabled && old.startPage == START_SOLAR && old.position == 0);
   assert(old.homeSolarView() == SolarView::Primary);
+  assert(old.autoSwitch == SolarSwitch::Manual);
+  assert(!old.setAutoSwitch(-1) && !old.setAutoSwitch(5) && old.setAutoSwitch(4));
+  assert(old.autoSwitch == SolarSwitch::Every60 && old.switching() == SolarSwitch::Manual);  // ohne zweite Seite
   old.secondEnabled = true;
+  assert(old.switching() == SolarSwitch::Every60);
   assert(old.homeSolarView() == SolarView::Primary);
   old.enabled = false;
   assert(old.homeSolarView() == SolarView::None);
@@ -83,10 +87,12 @@ static void testPersistence() {
   assert(settings.primary.big == SOLAR_BIG_BATTERY && settings.primary.mid == SOLAR_MID_PLANTS);
   assert(settings.primary.tile[2] == SOLAR_TILE_BATTERY_POWER);
   settings.secondEnabled = true;
+  settings.autoSwitch = SolarSwitch::Production;
   settings.layout(SolarView::Secondary) = {SOLAR_BIG_GRID, SOLAR_MID_CHART,
       {SOLAR_TILE_NONE, SOLAR_TILE_HOME, SOLAR_TILE_PV}};
   writeSolarSettings(prefs, settings);
   auto boot = readSolarSettings(prefs);
+  assert(boot.autoSwitch == SolarSwitch::Production);
   assert(boot.enabled && boot.secondEnabled && boot.startPage == 42 && boot.position == 2);
   assert(boot.primary.big == SOLAR_BIG_BATTERY && boot.primary.mid == SOLAR_MID_PLANTS);
   assert(!std::memcmp(boot.primary.tile, settings.primary.tile, 3));

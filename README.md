@@ -64,9 +64,17 @@ Ladeleistung – für ein Display im Haus: Lohnt es sich gerade, die Spülmaschi
 
 Unter `/settings` lässt sich mit **„Zweite Solarseite anzeigen“** eine zweite Ansicht einschalten (ab Werk aus).
 Sie folgt beim Wischen direkt auf die erste. Große Zahl, Diagramm und Kacheln werden separat eingerichtet;
-die PV-Nennleistung (kWp) aus dem ersten Editor gilt für beide. Die bisherige Startseite bleibt unverändert,
-und zwischen den Solaransichten wird nicht automatisch gewechselt. Beim Ausschalten der ersten Ansicht
-werden beide ausgeblendet, ohne ihre Einstellungen zu löschen.
+die PV-Nennleistung (kWp) aus dem ersten Editor gilt für beide. Die bisherige Startseite bleibt unverändert.
+Beim Ausschalten der ersten Ansicht werden beide ausgeblendet, ohne ihre Einstellungen zu löschen.
+
+Unter **„Zwischen den Solarseiten wechseln“** kann das Display das selbst übernehmen (ab Werk nur durch Wischen):
+- **Nach Erzeugung:** Die erste Seite erscheint, wenn die PV-Anlage zwei Minuten lang mindestens 100 W liefert, die
+  zweite, wenn es zehn Minuten lang weniger als 50 W sind. Kurze Wolken lösen deshalb keinen Wechsel aus. Ist die
+  Solarseite die Startseite, kehrt das Display zu der gerade passenden Seite zurück.
+- **Alle 15, 30 oder 60 Sekunden:** Die beiden Seiten wechseln sich ab.
+
+Gewechselt wird nur, solange eine der beiden Solarseiten zu sehen ist. Nach dem Wischen bleibt die gewählte Seite eine
+Minute stehen. Der Wechsel weckt den Bildschirm nicht und hält ihn auch nicht an.
 
 Mit der **Solarseite als Startseite** startet das Display dort, springt nicht
 zum Ladepunkt und behält bei Bildschirm-Timeout „nie“ die gewählte Seite bei. Die Balken unter den einzelnen
@@ -327,6 +335,8 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
 `/settings`.
 
 - **23.12.2026**
+  - Zwei Solarseiten: Auf Wunsch wechselt das Display selbst zwischen ihnen, nach Erzeugung oder alle 15, 30 oder
+    60 Sekunden (#79). Einstellbar unter `/settings` → „Solarseite“.
   - Solarseite: Das Tagesdiagramm stimmt jetzt auch, wenn evcc in einer anderen Zeitzone läuft als das Display, z. B.
     in Docker ohne gesetzte Zeitzone. An Tagen mit Zeitumstellung liegen Prognose und Erzeugung in derselben Stunde.
   - Zeitzone einstellbar: Unter `/settings` → „System“ gilt sie für Uhr, tägliches Einschalt-Zeitfenster und den
