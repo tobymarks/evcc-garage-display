@@ -7,6 +7,7 @@
 
 #include "icons.h"
 #include "lang.h"
+#include "timezones.h"
 #include "touch_pin.h"
 #include "preview.h"
 #include "solar_views.h"
@@ -23,6 +24,8 @@ static bool limitEnergy;
 static float requestedLimit;
 static double co2Before;
 static int priceCalls, requestedPrice;
+static int planCalls;
+static chargeplan::Plan planBefore, requestedPlan;
 static pricelimit::Limit priceBefore;
 static int requestedCo2;
 static int boostCalls, vehicleCalls, settingsCalls;
@@ -1210,6 +1213,142 @@ static void testPriceLimit(bool english) {
   touch(false, 300);
 }
 
+static void testChargePlan(bool english) {
+  const auto tr2 = [&](const char* de, const char* en) { return std::string(english ? en : de); };
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.planButton = true;
+  timezones::use(*timezones::find("Europe/Berlin"));
+  view.now = 1798131600;  // 24.12.2026, 18:00 Uhr in Berlin
+  const int64_t seven = view.now + 13 * 3600;
+  auto& s = view.state;
+  s.valid = s.connected = s.socBased = true;
+  s.mode = ChargeMode::Smart;
+  s.vehicleSoc = 40;
+  strcpy(s.vehicleName, "db:1");
+  s.plan = {true, true};
+  const std::string row = tr2("Ladeplan", "Charging plan"), save = tr2("Speichern", "Save"), none = tr2("Kein Plan", "No plan");
+  auto label = [](const std::string& text) { return visibleLabel(lv_screen_active(), text.c_str()); };
+  auto click = [&](const std::string& text) { assert(label(text)); tap(label(text)); };
+  auto open = [&](const std::string& entry) { click(ICON_SETTINGS); click(entry); };
+  ui::render(view);
+
+  open(row);
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 80 %", "Leave tomorrow 07:00 · target 80%")));
+  click(none);  // es gibt noch keinen Plan: gesperrt
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 80 %", "Leave tomorrow 07:00 · target 80%")));
+  // Jede Beschriftung passt in ihre Taste
+  for (const std::string& text : {std::string("-1 h"), std::string("-15 min"), std::string("+15 min"), std::string("+1 h"), none, save}) {
+    const auto box = boundsOf(lv_obj_get_parent(label(text))), inner = boundsOf(label(text));
+    assert(box.x1 >= 0 && box.x2 < 480 && inner.x1 > box.x1 && inner.x2 < box.x2);
+  }
+  click("-1 h");
+  click("+15 min");
+  click(tr2("+10 %", "+10%"));
+  click(tr2("Zurück", "Back"));
+  assert(planCalls == 0 && label(row));
+  click(row);
+  click(save);  // der Vorschlag lässt sich direkt übernehmen
+  assert(planCalls == 1 && !planBefore.time && requestedPlan.soc && requestedPlan.time == seven && requestedPlan.goal == 80);
+
+  view.pendingPlan = true;
+  ui::render(view);
+  assert(label(tr2("Ladeplan wird gesetzt …", "Setting charging plan …")));
+  open(row);
+  assert(!label(save));
+  view.pendingPlan = false;
+  s.plan = s.nextPlan = {true, true, seven, 80};
+  ui::render(view);
+  click(tr2("Ladeplan: morgen 07:00, 80 %", "Plan: tomorrow 07:00, 80%"));
+  click(save);  // unverändert: gesperrt
+  assert(planCalls == 1 && label(save));
+  click(none);
+  click(tr2("-5 %", "-5%"));  // ein Schritt nimmt „Kein Plan“ zurück
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 75 %", "Leave tomorrow 07:00 · target 75%")));
+  click(none);
+  click(save);
+  assert(planCalls == 2 && requestedPlan.supported && !requestedPlan.time && planBefore.time == seven);
+
+  // Statuszeile
+  assert(label(tr2("Ladeplan: 80 % bis morgen 07:00", "Plan: 80% by tomorrow 07:00")));
+  s.nextPlan.time = view.now + 1800;
+  ui::render(view);
+  assert(label(tr2("Ladeplan: 80 % bis heute 18:30", "Plan: 80% by today 18:30")));
+  s.nextPlan.time = view.now + 3 * 86400;
+  ui::render(view);
+  assert(label(tr2("Ladeplan: 80 % bis So 18:00", "Plan: 80% by Sun 18:00")));
+  s.nextPlan.time = view.now + 9 * 86400;
+  ui::render(view);
+  assert(label(tr2("Ladeplan: 80 % bis 02.01. 18:00", "Plan: 80% by 02.01. 18:00")));
+  s.nextPlan = {true, true, seven, 80};
+  s.charging = true;
+  s.planOverrun = 4800;
+  ui::render(view);
+  assert(label(tr2("Lädt · Ziel erst morgen 08:20", "Charging · late, done tomorrow 08:20")));
+  s.charging = false;
+  ui::render(view);
+  assert(label(tr2("Ladeplan: Ziel erst morgen 08:20", "Plan: late, done tomorrow 08:20")));
+  s.planOverrun = 200;  // Rechenungenauigkeit
+  ui::render(view);
+  assert(label(tr2("Ladeplan: 80 % bis morgen 07:00", "Plan: 80% by tomorrow 07:00")));
+  view.planButton = false;  // Einstellung aus: alles wie bisher
+  ui::render(view);
+  assert(!label(ICON_SETTINGS) && !label(tr2("Ladeplan: 80 % bis morgen 07:00", "Plan: 80% by tomorrow 07:00")));
+  view.planButton = true;
+
+  // Fremde Änderung, anderes Auto und anderer Ladepunkt schließen die Auswahl
+  const std::string set = tr2("Ladeplan: morgen 07:00, 80 %", "Plan: tomorrow 07:00, 80%");
+  for (int i = 0; i < 3; ++i) {
+    ui::render(view);
+    open(set);
+    click("+1 h");
+    if (i == 0) s.plan.goal = 90;
+    if (i == 1) strcpy(s.vehicleName, "db:2");
+    if (i == 2) view.loadpoint = 1;
+    ui::render(view);
+    assert(!label(save));
+    s.plan.goal = 80;
+  }
+
+  // Alle vier Zeilen passen über „Abbrechen“, der Ladeplan steht oben
+  view.priceButton = view.phasesButton = view.limitButton = true;
+  s.limitSoc = 90;
+  s.priceLimit = {true};
+  s.phaseSelection = phases::Selection{0};
+  ui::render(view);
+  click(ICON_SETTINGS);
+  const auto box = [&](const std::string& text) { assert(label(text)); return boundsOf(lv_obj_get_parent(label(text))); };
+  const auto a = box(set), b = box(tr2("Ladelimit: 90 %", "Charge limit: 90%")), c = box(tr2("Preisgrenze", "Price limit")),
+             d = box(tr2("Phasenwahl: Auto", "Phase selection: Auto")), e = box(tr2("Abbrechen", "Cancel"));
+  assert(a.y2 < b.y1 && b.y2 < c.y1 && c.y2 < d.y1 && d.y2 < e.y1);
+  const auto text = boundsOf(label(set));
+  assert(text.x1 > a.x1 && text.x2 < a.x2);
+  click(set);
+
+  // Ohne Ladestand in kWh
+  view.priceButton = view.phasesButton = view.limitButton = false;
+  s.socBased = false;
+  s.plan = s.nextPlan = {true, false, seven, 12.5f};
+  ui::render(view);
+  open(tr2("Ladeplan: morgen 07:00, 12,5 kWh", "Plan: tomorrow 07:00, 12.5 kWh"));
+  // Auch der längste Text bleibt in seiner Zeile
+  click(tr2("Zurück", "Back"));
+  const auto longText = boundsOf(label(tr2("Ladeplan: morgen 07:00, 12,5 kWh", "Plan: tomorrow 07:00, 12.5 kWh")));
+  assert(longText.x1 > 24 && longText.x2 < 455);
+  click(tr2("Ladeplan: morgen 07:00, 12,5 kWh", "Plan: tomorrow 07:00, 12.5 kWh"));
+  click("+10");
+  click("-1");
+  assert(label(tr2("Abfahrt morgen 07:00 · Ziel 22 kWh", "Leave tomorrow 07:00 · target 22 kWh")));
+  click(save);
+  assert(planCalls == 3 && !requestedPlan.soc && requestedPlan.goal == 22 && planBefore.goal == 12.5f);
+
+  view.now = 0;  // ohne Uhrzeit kein Plan
+  ui::render(view);
+  assert(!label(ICON_SETTINGS));
+  touch(false, 300);
+}
+
 static void testPhaseSelection() {
   UiView view;
   view.page = 2;
@@ -1389,9 +1528,11 @@ int main(int argc, char**) {
             [](uint8_t page, int before, int value) {
               ++phaseCalls; phasePage = page; phaseBefore = before; requestedPhases = value;
             },
-            [](const pricelimit::Limit& before, int milli) { ++priceCalls; priceBefore = before; requestedPrice = milli; });
+            [](const pricelimit::Limit& before, int milli) { ++priceCalls; priceBefore = before; requestedPrice = milli; },
+            [](const chargeplan::Plan& before, const chargeplan::Plan& target) { ++planCalls; planBefore = before; requestedPlan = target; });
   testStopHint(english);
   testPriceLimit(english);
+  testChargePlan(english);
   testChargeHints();
   testGridPriceTile();
   puts("Dense stop hint layout and passive touch tests passed");

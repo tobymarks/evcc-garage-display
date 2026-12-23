@@ -10,6 +10,7 @@
 #include "fw_version.h"
 #include "icons.h"
 #include "lang.h"
+#include "timezones.h"
 #include "touch_pin.h"
 
 LV_FONT_DECLARE(font_16);
@@ -59,6 +60,7 @@ static ui::Callback vehicleCb;
 static ui::LimitCallback limitCb;
 static ui::Co2Callback co2Cb;
 static ui::PriceCallback priceCb;
+static ui::PlanCallback planCb;
 static touchpin::Gate* touchPin;
 enum class PinPage { Closed, Enroll, Confirm, Unlock, Disable };
 static PinPage pinPage = PinPage::Closed;
@@ -243,7 +245,7 @@ static ui::DecoCallback decoCb;
 
 // Hinweisbildschirm
 // Auswahl des Ladelimits: liegt über dem Hauptbildschirm
-static constexpr int PICK_MAX = 9;
+static constexpr int PICK_MAX = 10;
 static constexpr int PICK_GAP = 12;
 static constexpr int PICK_TOP = 112;
 static constexpr int PICK_CANCEL_H = 64;
@@ -258,13 +260,20 @@ static lv_obj_t* pickLbl[PICK_MAX];
 static lv_obj_t* btnPickCancel;
 static lv_obj_t* lblPickCancel;
 static lv_timer_t* pickTimer;
-enum class Picker { Closed, Charging, Limit, Co2, Price, Phases };
+enum class Picker { Closed, Charging, Limit, Co2, Price, Phases, Plan };
 static Picker pickPage = Picker::Closed;
 static bool pickFromCharging = false;
 static bool pickerEnergy = false;  // Auswahl in kWh statt in Prozent
 static double co2Before;
 static int co2Draft;
 static bool co2Edited;
+static chargeplan::Plan planBefore, planDraft;
+static bool planNone;  // „Kein Plan“ gewählt; Abfahrt und Ziel im Entwurf bleiben dabei stehen
+static char planVehicle[VEHICLE_NAME_LEN];
+static uint8_t planLoadpoint;
+static constexpr int PLAN_MINUTES[] = {-60, -15, 15, 60};
+static constexpr int PLAN_SOC[] = {-10, -5, 5, 10}, PLAN_ENERGY[] = {-10, -1, 1, 10};
+static constexpr int PLAN_NONE = 8, PLAN_SAVE = 9;  // Tasten hinter Abfahrt und Ziel
 static pricelimit::Limit priceBefore;
 static int priceDraft;  // Tausendstel der Hauptwährung oder pricelimit::NONE
 static bool priceEdited;
@@ -619,12 +628,27 @@ static bool canEditPrice(const UiView& v) {
   return priceShown(v) && v.pendingMode == ChargeMode::None && !v.pendingPrice;
 }
 
+static bool planShown(const UiView& v) {
+  return v.planButton && v.now && v.state.valid && v.state.plan.supported && v.wifiConnected && !v.stale && !v.solar &&
+         !v.loadManagement && !v.readOnly;
+}
+
+static bool canEditPlan(const UiView& v) {
+  return planShown(v) && v.pendingMode == ChargeMode::None && !v.pendingVehicle && !v.pendingPlan;
+}
+
+// Der Entwurf gilt nur, solange evcc denselben Plan für dasselbe Fahrzeug meldet
+static bool currentPlanPicker(const UiView& v) {
+  return canEditPlan(v) && v.loadpoint == planLoadpoint && chargeplan::same(v.state.plan, planBefore) &&
+         !strcmp(v.state.vehicleName, planVehicle);
+}
+
 static bool phasesShown(const UiView& v) {
   return phasesCb && v.phasesButton && v.state.valid && phases::valid(v.state.phaseSelection.configured) &&
          v.wifiConnected && !v.stale && !v.solar && !v.loadManagement && !v.readOnly;
 }
 
-static bool chargingSettingsShown(const UiView& v) { return co2Shown(v) || priceShown(v) || phasesShown(v); }
+static bool chargingSettingsShown(const UiView& v) { return co2Shown(v) || priceShown(v) || phasesShown(v) || planShown(v); }
 
 static bool canEditPhases(const UiView& v) {
   return phasesShown(v) && v.pendingMode == ChargeMode::None && !v.pendingPhases;
@@ -644,6 +668,7 @@ static void openPicker(Picker page) {
   if (page == Picker::Co2 && !canEditCo2(lastView)) return;
   if (page == Picker::Price && !canEditPrice(lastView)) return;
   if (page == Picker::Phases && !canEditPhases(lastView)) return;
+  if (page == Picker::Plan && !canEditPlan(lastView)) return;
   if (page == Picker::Limit && !canOpenLimit(lastView)) return;
   pickFromCharging = pickPage == Picker::Charging && page != Picker::Charging;
   pickPage = page;
@@ -658,6 +683,15 @@ static void openPicker(Picker page) {
     priceBefore = lastView.state.priceLimit;
     priceDraft = pricelimit::toMilli(priceBefore);
     priceEdited = false;
+  } else if (page == Picker::Plan) {
+    const UiView& v = lastView;
+    planBefore = planDraft = v.state.plan;
+    planLoadpoint = v.loadpoint;
+    snprintf(planVehicle, sizeof(planVehicle), "%s", v.state.vehicleName);
+    planNone = false;
+    if (!planBefore.time)
+      planDraft = {true, planBefore.soc, chargeplan::next(v.now, v.planMinute, timezones::offsetSeconds),
+                   (float)(planBefore.soc ? v.planSoc : v.planEnergy)};
   } else if (page == Picker::Phases) {
     phaseBefore = lastView.state.phaseSelection.configured;
     phaseLoadpoint = lastView.loadpoint;
@@ -687,6 +721,7 @@ static void onPick(lv_event_t* e) {
     if (i == 0) openPicker(Picker::Limit);
     if (i == 1) openPicker(priceShown(lastView) ? Picker::Price : Picker::Co2);
     if (i == 2) openPicker(Picker::Phases);
+    if (i == 3) openPicker(Picker::Plan);
     return;
   }
   if (pickPage == Picker::Phases) {
@@ -722,6 +757,22 @@ static void onPick(lv_event_t* e) {
       lv_timer_reset(pickTimer);
       renderPicker();
     }
+    return;
+  }
+  if (pickPage == Picker::Plan) {
+    if (!currentPlanPicker(lastView)) return closePicker();
+    if (i == PLAN_SAVE) {
+      const chargeplan::Plan target = planNone ? chargeplan::Plan(true, planBefore.soc) : planDraft;
+      closePicker();
+      if (planCb && !chargeplan::same(planBefore, target)) planCb(planBefore, target);
+      return;
+    }
+    planNone = i == PLAN_NONE;
+    if (i >= 0 && i < 4) planDraft.time = chargeplan::shift(planDraft.time, PLAN_MINUTES[i], lastView.now);
+    else if (i >= 4 && i < PLAN_NONE)
+      planDraft.goal = chargeplan::adjust(planDraft.goal, (planDraft.soc ? PLAN_SOC : PLAN_ENERGY)[i - 4], planDraft.soc);
+    lv_timer_reset(pickTimer);
+    renderPicker();
     return;
   }
   if (pickPage != Picker::Limit || !canOpenLimit(lastView)) return;
@@ -1661,11 +1712,53 @@ static int append(char* buf, size_t len, int n, const char* fmt, ...) {
   return written < 0 ? n : LV_MIN(n + written, (int)len - 1);
 }
 
+// "20 kWh", "12,5 kWh"
+static void formatEnergy(char* buf, size_t len, float kwh) {
+  if (fabsf(kwh - roundf(kwh)) < 0.05f) {
+    snprintf(buf, len, "%d kWh", (int)lroundf(kwh));
+  } else {
+    char num[16];
+    formatDecimal(num, sizeof(num), kwh);
+    snprintf(buf, len, "%s kWh", num);
+  }
+}
+
+// "80 %" oder "20 kWh"
+static void formatGoal(char* buf, size_t len, const chargeplan::Plan& plan) {
+  if (plan.soc) snprintf(buf, len, tr("%d %%"), (int)lroundf(plan.goal));
+  else formatEnergy(buf, len, plan.goal);
+}
+
+// "heute 18:30", "morgen 07:00", "Fr 07:00", ab einer Woche "02.01. 07:00"
+static void formatDeparture(char* buf, size_t len, int64_t at, int64_t now) {
+  static const char* const DAYS[] = {TR_KEY("Do"), TR_KEY("Fr"), TR_KEY("Sa"), TR_KEY("So"),
+                                     TR_KEY("Mo"), TR_KEY("Di"), TR_KEY("Mi")};  // Tag 0 (1.1.1970) war ein Donnerstag
+  const int64_t day = chargeplan::localDay(at, timezones::offsetSeconds);
+  const int64_t ahead = day - chargeplan::localDay(now, timezones::offsetSeconds);
+  const int minute = chargeplan::minuteOfDay(at, timezones::offsetSeconds);
+  char date[12];
+  const char* name = date;
+  if (ahead == 0) name = tr("heute");
+  else if (ahead == 1) name = tr("morgen");
+  else if (ahead > 1 && ahead < 7) name = tr(DAYS[day % 7]);
+  else {
+    const time_t utc = (time_t)at;
+    struct tm t;
+    timezones::localTime(&utc, &t);
+    snprintf(date, sizeof(date), "%02d.%02d.", t.tm_mday, t.tm_mon + 1);
+  }
+  snprintf(buf, len, "%s %02d:%02d", name, minute / 60, minute % 60);
+}
+
+static constexpr uint32_t PLAN_LATE_S = 300;  // kleinere Verspätungen sind Rechenungenauigkeit
+
 static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_color_t& color) {
   const EvccState& s = v.state;
   const Theme& t = *theme;
   color = t.muted;
   char tmp[40];
+  const bool planned = v.planButton && v.now && s.nextPlan.time && !s.heating;
+  const bool planLate = planned && s.planOverrun >= PLAN_LATE_S;
 
   if (v.flash) {
     color = t.error;
@@ -1699,6 +1792,8 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     snprintf(buf, len, tr("CO2-Grenze wird gesetzt …"));
   } else if (v.pendingPrice) {
     snprintf(buf, len, tr("Preisgrenze wird gesetzt …"));
+  } else if (v.pendingPlan) {
+    snprintf(buf, len, tr("Ladeplan wird gesetzt …"));
   } else if (!s.connected && house && s.minChargePower > 0) {
     // Hilft bei der Entscheidung: reicht die Sonne gerade für Smart?
     if (surplus(s) >= s.minChargePower) {
@@ -1712,6 +1807,10 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     snprintf(buf, len, tr("Sonnenüberschuss"));
   } else if (!s.connected) {
     snprintf(buf, len, tr("Modus für die nächste Ladung wählen"));
+  } else if (planLate) {
+    color = t.warn;
+    formatDeparture(tmp, sizeof(tmp), s.nextPlan.time + s.planOverrun, v.now);
+    snprintf(buf, len, s.charging ? tr("Lädt · Ziel erst %s") : tr("Ladeplan: Ziel erst %s"), tmp);
   } else if (s.charging) {
     int n = append(buf, len, 0, s.heating ? tr("Heizt") : tr("Lädt"));
     if (s.phasesActive > 0) n = append(buf, len, n, tr(" · %d-phasig"), s.phasesActive);
@@ -1725,6 +1824,11 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     } else if (greenShareText(s, tmp, sizeof(tmp)) > 0) {
       append(buf, len, n, "%s", tmp);
     }
+  } else if (planned && s.nextPlan.time > v.now) {
+    char goal[20];
+    formatGoal(goal, sizeof(goal), s.nextPlan);
+    formatDeparture(tmp, sizeof(tmp), s.nextPlan.time, v.now);
+    snprintf(buf, len, tr("Ladeplan: %s bis %s"), goal, tmp);
   } else if (limitReached(s, tmp, sizeof(tmp))) {
     color = t.solarText;
     snprintf(buf, len, "%s", tmp);
@@ -1744,17 +1848,6 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     snprintf(buf, len, tr("Wartet auf günstigen Zeitpunkt"));
   } else {
     snprintf(buf, len, s.heating ? tr("Heizt gerade nicht") : tr("Verbunden · lädt gerade nicht"));
-  }
-}
-
-// "20 kWh", "12,5 kWh"
-static void formatEnergy(char* buf, size_t len, float kwh) {
-  if (fabsf(kwh - roundf(kwh)) < 0.05f) {
-    snprintf(buf, len, "%d kWh", (int)lroundf(kwh));
-  } else {
-    char num[16];
-    formatDecimal(num, sizeof(num), kwh);
-    snprintf(buf, len, "%s kWh", num);
   }
 }
 
@@ -1811,7 +1904,8 @@ static void renderChargingPicker() {
   lv_label_set_text(lblPickTitle, tr("Lade-Einstellungen"));
   lv_label_set_text(lblPickSub, "");
   const bool limit = limitShown(v);
-  const bool rows[] = {limit, co2Shown(v) || priceShown(v), phasesShown(v)};
+  const bool rows[] = {limit, co2Shown(v) || priceShown(v), phasesShown(v), planShown(v)};
+  const bool full = rows[0] && rows[1] && rows[2] && rows[3];  // vier Zeilen passen nur flacher
   if (limit) {
     char value[24];
     formatLimit(v, value, sizeof(value), true);
@@ -1835,21 +1929,35 @@ static void renderChargingPicker() {
   }
   if (rows[2])
     lv_label_set_text_fmt(pickLbl[2], "%s: %s", tr("Phasenwahl"), phaseName(v.state.phaseSelection.configured));
-  int row = 0;
+  if (rows[3] && v.state.plan.time) {
+    char when[24], goal[20];
+    formatDeparture(when, sizeof(when), v.state.plan.time, v.now);
+    formatGoal(goal, sizeof(goal), v.state.plan);
+    lv_label_set_text_fmt(pickLbl[3], tr("Ladeplan: %s, %s"), when, goal);
+  } else if (rows[3]) {
+    lv_label_set_text(pickLbl[3], tr("Ladeplan"));
+  }
+  const int height = full ? 58 : 72, gap = full ? 10 : PICK_GAP;
   for (int i = 0; i < PICK_MAX; i++) {
-    const bool shown = i < 3 && rows[i];
+    const bool shown = i < 4 && rows[i];
     setVisible(pickBtn[i], shown);
     if (!shown) continue;
-    const bool enabled = i == 0 || (i == 1 ? canEditCo2(v) || canEditPrice(v) : canEditPhases(v));
+    const bool enabled = i == 0 || (i == 1 ? canEditCo2(v) || canEditPrice(v) : i == 2 ? canEditPhases(v) : canEditPlan(v));
     const bool pending = i == 0 && v.pendingLimit >= 0;
-    lv_obj_set_size(pickBtn[i], CONTENT_W, 72);
-    lv_obj_set_pos(pickBtn[i], MARGIN, PICK_TOP + row++ * (72 + PICK_GAP));
+    // Der Ladeplan steht oben, die übrigen Zeilen folgen in ihrer Reihenfolge
+    int row = i < 3 && rows[3];
+    for (int k = 0; k < i && i < 3; k++) row += rows[k];
+    lv_obj_set_size(pickBtn[i], CONTENT_W, height);
+    lv_obj_set_pos(pickBtn[i], MARGIN, PICK_TOP + row * (height + gap));
     if (enabled) lv_obj_add_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
     else lv_obj_remove_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(pickBtn[i], t.box, 0);
     lv_obj_set_style_bg_color(pickBtn[i], t.pressed, LV_STATE_PRESSED);
     lv_obj_set_style_border_color(pickBtn[i], t.border, 0);
-    lv_obj_set_style_text_font(pickLbl[i], &font_26, 0);
+    // Ein langer Ladeplan ("morgen 07:00, 12,5 kWh") passt nur in der kleineren Schrift in die Zeile
+    lv_point_t size;
+    lv_text_get_size(&size, lv_label_get_text(pickLbl[i]), &font_26, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_obj_set_style_text_font(pickLbl[i], size.x > CONTENT_W - 20 ? &font_22 : &font_26, 0);
     lv_obj_set_style_text_color(pickLbl[i], t.text, 0);
     lv_obj_set_style_text_opa(pickLbl[i], enabled && !pending ? LV_OPA_COVER : LV_OPA_50, 0);
   }
@@ -1935,6 +2043,48 @@ static void renderPricePicker() {
   }
 }
 
+static void renderPlanPicker() {
+  const Theme& t = *theme;
+  lv_label_set_text(lblPickTitle, tr("Ladeplan"));
+  if (planNone) {
+    lv_label_set_text(lblPickSub, tr("Kein Plan"));
+  } else {
+    char when[24], goal[20];
+    formatDeparture(when, sizeof(when), planDraft.time, lastView.now);
+    formatGoal(goal, sizeof(goal), planDraft);
+    lv_label_set_text_fmt(lblPickSub, tr("Abfahrt %s · Ziel %s"), when, goal);
+  }
+  const int quarter = (CONTENT_W - 3 * PICK_GAP) / 4, half = (CONTENT_W - PICK_GAP) / 2;
+  for (int i = 0; i < PICK_MAX; i++) {
+    setVisible(pickBtn[i], true);
+    const bool step = i < PLAN_NONE;
+    const bool enabled = step || (i == PLAN_NONE ? planBefore.time && !planNone
+                                                 : planNone || !chargeplan::same(planBefore, planDraft));
+    const int w = step ? quarter : half, column = step ? i % 4 : i - PLAN_NONE, row = step ? i / 4 : 2;
+    lv_obj_set_size(pickBtn[i], w, 72);
+    lv_obj_set_pos(pickBtn[i], MARGIN + column * (w + PICK_GAP), PICK_TOP + row * (72 + PICK_GAP));
+    lv_obj_set_style_text_font(pickLbl[i], step ? &font_22 : &font_26, 0);
+    if (i < 4) {
+      const int minutes = PLAN_MINUTES[i];
+      if (minutes % 60) lv_label_set_text_fmt(pickLbl[i], "%+d min", minutes);
+      else lv_label_set_text_fmt(pickLbl[i], "%+d h", minutes / 60);
+    } else if (step) {
+      lv_label_set_text_fmt(pickLbl[i], planDraft.soc ? tr("%+d %%") : "%+d", (planDraft.soc ? PLAN_SOC : PLAN_ENERGY)[i - 4]);
+    } else {
+      lv_label_set_text(pickLbl[i], i == PLAN_NONE ? tr("Kein Plan") : tr("Speichern"));
+    }
+    if (enabled)
+      lv_obj_add_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    else
+      lv_obj_remove_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(pickBtn[i], t.box, 0);
+    lv_obj_set_style_bg_color(pickBtn[i], t.pressed, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(pickBtn[i], t.border, 0);
+    lv_obj_set_style_text_color(pickLbl[i], t.text, 0);
+    lv_obj_set_style_text_opa(pickLbl[i], enabled ? LV_OPA_COVER : LV_OPA_30, 0);
+  }
+}
+
 static void renderPhasePicker() {
   const Theme& t = *theme;
   lv_label_set_text(lblPickTitle, tr("Phasenwahl"));
@@ -1966,6 +2116,7 @@ static void renderPicker() {
   if (pickPage == Picker::Co2) return renderCo2Picker();
   if (pickPage == Picker::Price) return renderPricePicker();
   if (pickPage == Picker::Phases) return renderPhasePicker();
+  if (pickPage == Picker::Plan) return renderPlanPicker();
   lv_label_set_text(lblPickTitle, tr("Ladelimit"));
   const UiView& v = lastView;
   const EvccState& s = v.state;
@@ -2555,6 +2706,7 @@ void ui::render(const UiView& v) {
       (pickPage == Picker::Co2 && (!canEditCo2(v) || co2Before != s.co2Limit.value)) ||
       (pickPage == Picker::Price && (!canEditPrice(v) || !pricelimit::same(priceBefore, s.priceLimit))) ||
       (pickPage == Picker::Phases && !currentPhasePicker(v)) ||
+      (pickPage == Picker::Plan && !currentPlanPicker(v)) ||
       (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased)))
     closePicker();
   else if (pickPage != Picker::Closed)
@@ -2764,11 +2916,12 @@ bool ui::decoAskOpen() { return askOpen(); }
 void ui::onDecoAnswer(DecoCallback cb) { decoCb = cb; }
 
 void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost,
-               Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2, PhasesCallback onPhases, PriceCallback onPrice) {
+               Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2, PhasesCallback onPhases, PriceCallback onPrice, PlanCallback onPlan) {
   limitCb = onLimit;
   co2Cb = onCo2;
   phasesCb = onPhases;
   priceCb = onPrice;
+  planCb = onPlan;
   modeCb = onMode;
   boostCb = onBoost;
   vehicleCb = onVehicle;
