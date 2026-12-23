@@ -54,7 +54,6 @@ static const lang::Pair PAIRS[] = {
     {"Werte veraltet", "Outdated values"},
     {"Werte veraltet · Stand %s", "Outdated values · as of %s"},
     {"Keine Stromkreise in evcc konfiguriert", "No circuits configured in evcc"},
-    {"evcc stellt keine Stromkreisdaten bereit", "evcc does not provide circuit data"},
     {"evcc nicht erreichbar · Stand %s", "evcc unreachable · as of %s"},
     {"evcc nicht erreichbar", "evcc unreachable"},
     {"Verbinde mit evcc …", "Connecting to evcc …"},

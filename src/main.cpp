@@ -1176,6 +1176,9 @@ static String diagDevice() {
   s += buf;
   snprintf(buf, sizeof(buf), "evcc-Task: Stack frei mindestens %lu Byte\n", (unsigned long)evcc::stackFree());
   s += buf;
+  // /diag läuft in loop(), wo auch die Oberfläche gezeichnet wird
+  snprintf(buf, sizeof(buf), "Loop-Task: Stack frei mindestens %lu Byte\n", (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
+  s += buf;
   // Hersteller und Größe des Flash-Bausteins: die Boards werden mit verschiedenen bestückt
   uint32_t flashId = 0, flashSize = 0;
   esp_flash_read_id(nullptr, &flashId);

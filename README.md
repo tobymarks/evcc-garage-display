@@ -83,8 +83,8 @@ ist grau. Ab 95 % werden auch die Werte orange, über dem Limit rot dargestellt.
 stärksten Phase, kein addierter Gesamtstrom. Bei vielen Stromkreisen lässt sich die Seite vertikal scrollen;
 bis zu acht Stromkreise werden dargestellt, weitere gezählt.
 Bei unterbrochener Verbindung bleiben die letzten Werte sichtbar und werden als veraltet gekennzeichnet.
-Die Seite folgt beim Wischen auf die Solarseite; ist diese ausgeschaltet, steht sie hinter den Ladepunkten. Die Daten
-kommen aus `/api/state`; lange Stromkreisnamen werden für die Anzeige gekürzt. Eine Vorschau mit Beispieldaten
+Die Seite folgt beim Wischen auf die Solarseite; ist diese ausgeschaltet, steht sie hinter den Ladepunkten. Die
+Übersicht für zwei Ladepunkte bleibt die letzte Seite. Die Daten kommen aus `/api/state`; lange Stromkreisnamen werden für die Anzeige gekürzt. Eine Vorschau mit Beispieldaten
 erzeugt `./tools/sim/render.sh <Ordner> loadmanagement`;
 `loadmanagement-layout` zeigt zusätzlich lange, negative und fehlende Werte.
 
@@ -314,6 +314,8 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
 `/settings`.
 
 - **23.12.2026**
+  - Neue Lastmanagementseite (ab Werk aus): zeigt die Stromkreise aus evcc mit Strom, Leistung und Limits, warnt ab
+    95 % und bei Überschreitung (#138, danke an @Brinkmann1). Einschalten unter `/settings` → „Lastmanagement“.
   - Solarseite einrichten: Als Kachel ist jetzt auch der aktuelle Netzstrompreis wählbar (#128). Hat evcc für
     den Moment keinen gültigen Preis, entfällt die Kachel.
   - Wartet das Auto im Modus Smart, nennt die Statuszeile den Beginn des nächsten Zeitfensters unter der in evcc

@@ -2351,9 +2351,7 @@ static void renderLoadManagement(const UiView& v, bool live) {
         snprintf(buf, sizeof(buf), "%s", tr("Werte veraltet"));
     } else if (trouble) {
       renderStatus(v, false, buf, sizeof(buf), color);
-    } else if (!v.circuits.available) {
-      snprintf(buf, sizeof(buf), "%s", tr("evcc stellt keine Stromkreisdaten bereit"));
-    } else {
+    } else {  // ohne eingerichtete Stromkreise fehlt das Feld in evcc ganz
       snprintf(buf, sizeof(buf), "%s", tr("Keine Stromkreise in evcc konfiguriert"));
     }
     lv_label_set_text(lblStatus, buf);
@@ -2642,7 +2640,9 @@ void ui::setAwake(bool awake) {
 
 void ui::chargeStarted() {
   const UiView& v = lastView;
-  if (!deco::enabled() || !hasLastView || v.solar || v.overview || !v.state.valid || v.stale || !v.state.charging) return;
+  if (!deco::enabled() || !hasLastView || v.solar || v.overview || v.loadManagement || !v.state.valid || v.stale ||
+      !v.state.charging)
+    return;
   deco::fly(sleighLane());
 }
 
