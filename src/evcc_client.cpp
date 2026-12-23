@@ -4,12 +4,17 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 
+#include "circuit_json.h"
 #include "config.h"
+#include "charge_hints.h"
 #include "co2_state.h"
+#include "loadpoint_overview.h"
+#include "phase_state.h"
 #include "settings.h"
 #include "timezones.h"
 
 static SemaphoreHandle_t lock;
+static bool (*allowTouchDispatch)(uint32_t);
 static uint8_t lpCount = 1;
 static uint8_t lpNumber[MAX_LOADPOINTS];  // Nummer in evcc, 1-basiert
 static EvccState shared[MAX_LOADPOINTS];
@@ -18,20 +23,28 @@ static EvccDiagnostics diag;  // geschützt durch lock
 static uint32_t readVersion = 0;
 static EvccVehicles sharedVehicles;
 static EvccSolar sharedSolar;
+static circuit::List sharedCircuits;
 struct Co2Request {
   double before;
+  int value;
+  uint32_t requestedMs;
+};
+struct PhasesRequest {
+  int before;
   int value;
   uint32_t requestedMs;
 };
 // Je Art und Ladepunkt nur der zuletzt angefragte Befehl
 struct Slot {
   uint32_t wantedId = 0;  // 0 = nichts zu tun
+  uint32_t session = 0;
   ChargeMode mode = ChargeMode::None;
   bool on = false;
   char vehicle[VEHICLE_NAME_LEN] = "";
   bool limitEnergy = false;  // Limit in kWh statt in Prozent
   float limit = 0;
   Co2Request co2{};
+  PhasesRequest phases{};
   CommandStatus done;
 };
 static Slot slots[(int)Command::Count][MAX_LOADPOINTS];
@@ -89,13 +102,12 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.updatedMs = millis();
   strlcpy(s.title, lp["title"] | "Ladepunkt", sizeof(s.title));
   s.mode = deriveMode(lp["mode"] | "", lp["alwaysCharge"] | "");
-  s.chargePower = lp["chargePower"] | 0.0f;
-  s.charging = lp["charging"] | false;
-  s.connected = lp["connected"] | false;
+  overview::readReportedState(lp, s);
   s.heating = lp["chargerFeatureHeating"] | false;
   s.chargedEnergy = lp["chargedEnergy"] | 0.0f;
   s.chargeDuration = (uint32_t)(lp["chargeDuration"] | 0.0f);
   s.phasesActive = lp["phasesActive"] | 0;
+  s.phaseSelection = phases::parse(lp);
   s.sessionSolarPct = lp["sessionSolarPercentage"] | 0.0f;
   s.greenShare = root["green"] | -1.0f;
   s.vehicleSoc = lp["vehicleSoc"] | 0.0f;
@@ -108,6 +120,9 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.pvRemaining = (uint32_t)(lp["pvRemaining"] | 0.0f);
   s.planActive = lp["planActive"] | false;
   s.smartCostActive = lp["smartCostActive"] | false;
+  s.smartCostCo2 = !strcmp(root["smartCostType"] | "", "co2");
+  if (!s.smartCostActive)
+    s.smartCostIn = hints::secondsUntil(hints::parseTime(lp["smartCostNextStart"] | ""), time(nullptr));
   s.co2Limit = co2::parse(root, lp);
   s.hasBoost = lp["batteryBoost"].is<bool>();
   s.batteryBoost = lp["batteryBoost"] | false;
@@ -118,16 +133,15 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.prioritySoc = root["prio"] | 0.0f;
   s.hasGrid = root["grid"].is<float>();
   s.gridPower = root["grid"] | 0.0f;
+  s.gridPrice = gridprice::parse(root);
   // Passt evcc die Prognose an die echte Erzeugung an, zeigt es die Werte mit diesem Faktor
   const float scale = root["fc"][2] | 1.0f;
   s.solarScale = scale > 0 ? scale : 1.0f;
   if (root["fc"][0].is<float>()) s.solarToday = root["fc"][0].as<float>() * s.solarScale;
   if (root["fc"][1].is<float>()) s.solarTomorrow = root["fc"][1].as<float>() * s.solarScale;
   // Phasen, mit denen Smart startet: fest eingestellt oder bei Umschaltung (0 = automatisch) einphasig
-  const int phasesConfigured = lp["phasesConfigured"] | 0;
-  const int phases = phasesConfigured == 1 || phasesConfigured == 3 ? phasesConfigured
-                     : (lp["chargerPhases1p3p"] | false)              ? 1
-                                                                       : 3;
+  const int phases =
+      hints::startPhases(lp["phasesConfigured"] | 0, s.phasesActive, lp["chargerPhases1p3p"] | false);
   s.minChargePower = (lp["minCurrent"] | 0.0f) * 230.0f * phases;
 }
 
@@ -307,7 +321,10 @@ static bool poll() {
   static EvccState all[MAX_LOADPOINTS];
   static EvccVehicles vehicles;
   static EvccSolar plants;
+  static circuit::List circuits;
   parsePlants(root, plants);
+  circuit::parseCircuits(root, circuits);
+  circuits.updatedMs = started ? started : 1;
   for (uint8_t i = 0; i < lpCount; i++) {
     all[i] = EvccState();
     JsonObject lp = lps[i];
@@ -332,6 +349,7 @@ static bool poll() {
   xSemaphoreTake(lock, portMAX_DELAY);
   for (uint8_t i = 0; i < lpCount; i++) shared[i] = all[i];
   sharedVehicles = vehicles;
+  sharedCircuits = circuits;
   sharedSolar.plantTotal = plants.plantTotal;
   sharedSolar.plantCount = plants.plantCount;
   memcpy(sharedSolar.plantTitle, plants.plantTitle, sizeof(plants.plantTitle));
@@ -393,7 +411,7 @@ static bool setLimit(uint8_t index, bool energy, float value) {
   return post(index, path) == HTTP_CODE_OK;
 }
 
-static bool setCo2(uint8_t index, Co2Request request) {
+static bool setCo2(uint8_t index, Co2Request request, uint32_t session) {
   // Derselbe Endpunkt setzt auch Preisgrenzen. Niemals auf Basis eines alten Zustands schreiben.
   if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
       millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS)
@@ -401,6 +419,19 @@ static bool setCo2(uint8_t index, Co2Request request) {
   const EvccState& s = shared[index];  // nur dieser Task schreibt shared
   char path[32];
   return co2::prepareWrite(path, sizeof(path), s.co2Limit, request.before, request.value) &&
+         allowTouchDispatch(session) &&  // die Abfrage kann bis nach der Sperre dauern
+         post(index, path) == HTTP_CODE_OK;
+}
+
+static bool setPhases(uint8_t index, PhasesRequest request, uint32_t session) {
+  // Für genau diesen Ladepunkt Fähigkeit und unveränderte Einstellung erneut prüfen.
+  if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
+      millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS)
+    return false;
+  const EvccState& s = shared[index];  // nur dieser Task schreibt shared
+  char path[16];
+  return s.valid && phases::prepareWrite(path, sizeof(path), s.phaseSelection, request.before, request.value) &&
+         allowTouchDispatch(session) &&  // die Abfrage kann bis nach der Sperre dauern
          post(index, path) == HTTP_CODE_OK;
 }
 
@@ -413,6 +444,7 @@ static void task(void*) {
         Slot& slot = slots[c][i];
         xSemaphoreTake(lock, portMAX_DELAY);
         const uint32_t id = slot.wantedId;
+        const uint32_t session = slot.session;
         const ChargeMode mode = slot.mode;
         const bool on = slot.on;
         char vehicle[VEHICLE_NAME_LEN];
@@ -420,18 +452,20 @@ static void task(void*) {
         const bool limitEnergy = slot.limitEnergy;
         const float limit = slot.limit;
         const Co2Request co2 = slot.co2;
+        const PhasesRequest phases = slot.phases;
         slot.wantedId = 0;
         xSemaphoreGive(lock);
         if (!id) continue;
 
         bool ok = false;
-        if (WiFi.status() == WL_CONNECTED) {
+        if (WiFi.status() == WL_CONNECTED && allowTouchDispatch(session)) {
           switch ((Command)c) {
             case Command::Mode: ok = setMode(i, mode); break;
             case Command::Boost: ok = setBoost(i, on); break;
             case Command::Vehicle: ok = setVehicle(i, vehicle); break;
             case Command::Limit: ok = setLimit(i, limitEnergy, limit); break;
-            case Command::Co2: ok = setCo2(i, co2); break;
+            case Command::Co2: ok = setCo2(i, co2, session); break;
+            case Command::Phases: ok = setPhases(i, phases, session); break;
             default: break;
           }
           lastPoll = 0;  // sofort neuen Zustand holen
@@ -448,7 +482,7 @@ static void task(void*) {
       poll();
     }
     // Stundenwerte nur, wenn die Solarseite eingeschaltet ist; wird sie es später, sofort
-    if (!settings::get().solarPage) {
+    if (!settings::get().solarViews.enabled) {
       nextSolar = 0;
     } else if (WiFi.status() == WL_CONNECTED && (nextSolar == 0 || (int32_t)(millis() - nextSolar) >= 0)) {
       nextSolar = (millis() + (fetchSolar() ? SOLAR_INTERVAL_MS : SOLAR_RETRY_MS)) | 1;
@@ -457,7 +491,8 @@ static void task(void*) {
   }
 }
 
-void evcc::begin() {
+void evcc::begin(bool (*authorize)(uint32_t)) {
+  allowTouchDispatch = authorize;
   const Settings& s = settings::get();
   const String server = "http://" + s.evccHost + ":" + String(s.evccPort);
   serverUrl = server;
@@ -473,13 +508,13 @@ void evcc::begin() {
   }
   // Ältere evcc-Versionen liefern Akku und Netz als batterySoc, batteryPower und gridPower,
   // neuere unter battery.soc, battery.power und grid.power
-  char jq[1664];
+  char jq[2048];
   const int jqLen = snprintf(jq, sizeof(jq),
            "{lps:[.loadpoints[%s]|if . then {title,mode,alwaysCharge,chargePower,charging,connected,chargedEnergy,"
            "chargeDuration,phasesActive,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
            "limitSoc:(.effectiveLimitSoc // .limitSoc),vehicleLimitSoc,limitEnergy,pvAction,pvRemaining,"
-           "planActive,smartCostActive,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
-           "chargerPhases1p3p,chargerFeatureHeating} + "
+           "planActive,smartCostActive,smartCostNextStart,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
+           "chargerPhases1p3p,chargerSinglePhase,chargerFeatureHeating} + "
            "with_entries(select(.key==\"smartCostLimit\" or .key==\"optimizerControlled\")) else null end],"
            "smartCostType,smartCostAvailable,green:.greenShareLoadpoints,pv:.pvPower,home:.homePower,"
            "bat:((try (if (.battery.devices|length)>0 then .battery.soc else null end) catch null) // .batterySoc),"
@@ -488,9 +523,12 @@ void evcc::begin() {
            "fc:(try [.forecast.solar.today.energy,.forecast.solar.tomorrow.energy,"
            "(if .solarAdjusted then .forecast.solar.scale else null end)] catch null),"
            "pvs:(try [.pv[]|{n:.name,t:.title,p:.power}] catch null),"
+           "circuits:(try (if (.circuits|type)==\"object\" then [.circuits|to_entries[]|{n:.key,t:.value.title,pr:.value.parent,"
+           "p:.value.power,a:.value.current,ap:(.value|has(\"current\")),"
+           "mp:.value.maxPower,ma:.value.maxCurrent}] else null end) catch null),"
            "veh:(try [.vehicles|to_entries[]|{n:.key,t:.value.title,o:any(.value.features[]?;.==\"Offline\")}] catch []),"
-           "ver:.version}",
-           lps.c_str());
+           "cur:.currency,gp:%s,ver:.version}",
+           lps.c_str(), gridprice::JQ);
   if (jqLen >= (int)sizeof(jq)) log_e("jq-Filter abgeschnitten (%d Zeichen)", jqLen);
   stateUrl = server + "/api/state?jq=" + urlEncode(jq);
 
@@ -500,14 +538,16 @@ void evcc::begin() {
 }
 
 uint8_t evcc::count() { return lpCount; }
+uint8_t evcc::loadpointNumber(uint8_t index) { return index < lpCount ? lpNumber[index] : 0; }
 
-bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar) {
+bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar, circuit::List& circuits) {
   xSemaphoreTake(lock, portMAX_DELAY);
   const bool changed = sharedVersion != readVersion;
   if (changed) {
     for (uint8_t i = 0; i < lpCount; i++) out[i] = shared[i];
     vehicles = sharedVehicles;
     solar = sharedSolar;
+    circuits = sharedCircuits;
     readVersion = sharedVersion;
   }
   xSemaphoreGive(lock);
@@ -515,10 +555,12 @@ bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar) {
 }
 
 // Trägt den Befehl ein; der Aufrufer hat die Werte im Slot unter dem Lock gesetzt
-static uint32_t request(Command command, uint8_t index, void (*fill)(Slot&, const void*), const void* value) {
+static uint32_t request(Command command, uint8_t index, uint32_t session, void (*fill)(Slot&, const void*),
+                        const void* value) {
   if (index >= lpCount) return 0;
   xSemaphoreTake(lock, portMAX_DELAY);
   Slot& slot = slots[(int)command][index];
+  slot.session = session;
   fill(slot, value);
   if (++nextId == 0) nextId = 1;  // 0 heißt "nichts zu tun"
   const uint32_t id = slot.wantedId = nextId;
@@ -526,27 +568,27 @@ static uint32_t request(Command command, uint8_t index, void (*fill)(Slot&, cons
   return id;
 }
 
-uint32_t evcc::requestMode(uint8_t index, ChargeMode mode) {
-  return request(Command::Mode, index, [](Slot& s, const void* v) { s.mode = *(const ChargeMode*)v; }, &mode);
+uint32_t evcc::requestMode(uint8_t index, ChargeMode mode, uint32_t session) {
+  return request(Command::Mode, index, session, [](Slot& s, const void* v) { s.mode = *(const ChargeMode*)v; }, &mode);
 }
 
-uint32_t evcc::requestBoost(uint8_t index, bool on) {
-  return request(Command::Boost, index, [](Slot& s, const void* v) { s.on = *(const bool*)v; }, &on);
+uint32_t evcc::requestBoost(uint8_t index, bool on, uint32_t session) {
+  return request(Command::Boost, index, session, [](Slot& s, const void* v) { s.on = *(const bool*)v; }, &on);
 }
 
-uint32_t evcc::requestVehicle(uint8_t index, const char* name) {
+uint32_t evcc::requestVehicle(uint8_t index, const char* name, uint32_t session) {
   return request(
-      Command::Vehicle, index,
+      Command::Vehicle, index, session,
       [](Slot& s, const void* v) { strlcpy(s.vehicle, (const char*)v, sizeof(s.vehicle)); }, name ? name : "");
 }
 
-uint32_t evcc::requestLimit(uint8_t index, bool energy, float value) {
+uint32_t evcc::requestLimit(uint8_t index, bool energy, float value, uint32_t session) {
   struct Limit {
     bool energy;
     float value;
   } limit = {energy, value};
   return request(
-      Command::Limit, index,
+      Command::Limit, index, session,
       [](Slot& s, const void* v) {
         s.limitEnergy = ((const Limit*)v)->energy;
         s.limit = ((const Limit*)v)->value;
@@ -554,10 +596,16 @@ uint32_t evcc::requestLimit(uint8_t index, bool energy, float value) {
       &limit);
 }
 
-uint32_t evcc::requestCo2(uint8_t index, double before, int value) {
+uint32_t evcc::requestCo2(uint8_t index, double before, int value, uint32_t session) {
   const Co2Request change{before, value, millis()};
-  return request(Command::Co2, index, [](Slot& s, const void* v) { s.co2 = *static_cast<const Co2Request*>(v); },
+  return request(Command::Co2, index, session, [](Slot& s, const void* v) { s.co2 = *static_cast<const Co2Request*>(v); },
                  &change);
+}
+
+uint32_t evcc::requestPhases(uint8_t index, int before, int value, uint32_t session) {
+  const PhasesRequest change{before, value, millis()};
+  return request(Command::Phases, index, session,
+                 [](Slot& s, const void* v) { s.phases = *static_cast<const PhasesRequest*>(v); }, &change);
 }
 
 CommandStatus evcc::status(Command command, uint8_t index) {

@@ -17,9 +17,9 @@ ICON_RANGE="0xE000-0xE00B"
 
 fontforge -quiet -lang=py -script tools/build_icon_font.py
 
-gen_text() { # name size weight
+gen_text() { # name size weight [weitere Zeichen]
   $CONV --bpp 4 --size "$2" --no-compress --format lvgl --lv-include lvgl.h \
-    --font "$FONTS/Montserrat-$3.ttf" -r "$TEXT_RANGE" \
+    --font "$FONTS/Montserrat-$3.ttf" -r "$TEXT_RANGE${4:-}" \
     --font "$FONTS/evcc-icons.ttf" -r "$ICON_RANGE" \
     --lv-font-name "$1" -o "$OUT/$1.c"
 }
@@ -27,7 +27,7 @@ gen_text() { # name size weight
 # Größen für das 4"-Display (480x480)
 gen_text font_16 16 Medium
 gen_text font_18 18 Medium
-gen_text font_22 22 Medium
+gen_text font_22 22 Medium ",0x2192"  # → in der Fahrzeugzeile
 gen_text font_24 24 SemiBold
 gen_text font_26 26 Bold
 gen_text font_32 32 Bold

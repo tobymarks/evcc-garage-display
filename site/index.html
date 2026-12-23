@@ -11,15 +11,20 @@
     <meta name="theme-color" content="#010322" />
     <meta property="og:title" content="evcc-Garagendisplay" />
     <meta property="og:description" content="Touch-Display neben der Wallbox – Ladeleistung, Sonnenanteil und Lademodus aus evcc." />
-    <meta property="og:image" content="https://tobymarks.github.io/evcc-garage-display/img/garage-wall.jpg" />
+    <meta property="og:image" content="https://tobymarks.github.io/evcc-garage-display/img/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/Montserrat-Bold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/Montserrat-Medium.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="styles.css" />
     <link rel="alternate" hreflang="en" href="quickstart.html" />
     <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
   </head>
   <body>
-    <header class="hero">
-      <nav class="nav wrap">
+    <header class="top">
+      <nav class="nav wrap" aria-label="Hauptnavigation">
         <a class="brand" href="#">
           <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M20 4h12l-6 16h10L18 44l4-18H12z" /></svg>
           Garagendisplay
@@ -29,145 +34,226 @@
           <a href="#ansichten">Ansichten</a>
           <a href="#installieren">Installieren</a>
           <a class="keep" href="hilfe.html">Hilfe</a>
-          <a class="keep" href="quickstart.html" lang="en" hreflang="en">English</a>
+          <a class="keep" href="quickstart.html" lang="en" hreflang="en" aria-label="English"><span class="long">English</span><span class="short" aria-hidden="true">EN</span></a>
           <a class="gh" href="https://github.com/tobymarks/evcc-garage-display">GitHub</a>
         </div>
       </nav>
 
-      <div class="hero-grid wrap">
-        <div class="hero-copy">
-          <p class="eyebrow">Open Source · für <a href="https://evcc.io">evcc</a> ab 0.316</p>
-          <h1>Sonne tanken,<br /><span>direkt an der Wallbox.</span></h1>
-          <p class="lead">
-            Ein 4″-Touch-Display neben dem Ladepunkt: zeigt, wie schnell das Auto lädt und wie viel davon von
-            der Sonne kommt – und schaltet mit einem Tipp zwischen <strong>Smart</strong>,
-            <strong>Langsam</strong> und <strong>Schnell</strong> um. Ohne Handy, ohne App.
-          </p>
-          <p>Open-Source-Selbstbau, kein Fertiggerät. Du brauchst ein laufendes evcc, WLAN am Einbauort und das Guition ESP32-4848S040C.</p>
-          <div class="cta">
-            <a class="btn primary" href="#installieren">Zum Schnellstart</a>
-            <a class="btn ghost" href="https://de.aliexpress.com/item/1005012911942193.html">Display bei AliExpress kaufen</a>
-          </div>
-          <ul class="facts">
-            <li><b>480 × 480</b> IPS-Touch</li>
-            <li><b>ESP32-S3</b> mit WLAN</li>
-            <li><b>USB-C</b> Strom</li>
-          </ul>
-        </div>
+      <div class="top-grid wrap">
+        <h1>Sonne tanken,<br /><span>direkt&nbsp;an&nbsp;der Wallbox.</span></h1>
 
-        <figure class="device-stage">
-          <div class="glow" aria-hidden="true"></div>
-          <div class="device" id="hero-device">
-            <img id="hero-screen" src="img/charging-dark.png" width="480" height="480" alt="Display beim Laden: 7,4 kW, 72 % Sonne" />
+        <!-- Foto mit ausgeschaltetem Bildschirm, darauf liegen die echten Screenshots des Displays -->
+        <figure class="shot top-shot">
+          <div class="shot-frame">
+            <picture>
+              <source media="(max-width: 600px)" type="image/avif" srcset="img/hero-wall-m-800.avif 800w, img/hero-wall-m-1200.avif 1200w" sizes="100vw" />
+              <source media="(max-width: 600px)" srcset="img/hero-wall-m-900.jpg" />
+              <source type="image/avif" srcset="img/hero-wall-1600.avif 1600w, img/hero-wall-2400.avif 2400w, img/hero-wall-3200.avif 3200w" sizes="(max-width: 1000px) 100vw, max(100vw, 165vh)" />
+              <img
+                src="img/hero-wall-1920.jpg"
+                width="1920"
+                height="1080"
+                fetchpriority="high"
+                alt="Das Display hängt an einer dunklen Garagenwand im Abendlicht, dahinter unscharf Wallbox und Auto"
+              />
+            </picture>
+            <div class="shot-screen">
+              <img id="hero-screen" src="img/charging-dark.png" width="480" height="480" alt="Display beim Laden: 7,4 kW, 72 % Sonne" />
+              <picture class="shot-glare">
+                <source media="(max-width: 600px)" srcset="img/hero-glare-m.jpg" />
+                <img src="img/hero-glare.jpg" width="480" height="480" alt="" />
+              </picture>
+            </div>
+            <p class="shot-chip">
+              <span id="hero-caption">Lädt mit 72 % Sonne</span><span class="chip-more"> · <a href="#ansichten">Alle Ansichten</a></span>
+            </p>
           </div>
-          <figcaption><span id="hero-caption">Lädt mit 72 % Sonne</span> · <a href="#ansichten">Alle Ansichten</a></figcaption>
+          <figcaption class="tag">Visualisierung</figcaption>
         </figure>
+
+        <p class="lead">
+          Ein 4″-Touch-Display neben dem Ladepunkt: zeigt, wie schnell das Auto lädt und wie viel davon von
+          der Sonne kommt – und schaltet mit einem Tipp zwischen <strong>Smart</strong>,
+          <strong>Langsam</strong> und <strong>Schnell</strong> um. Ohne Handy, ohne App.
+        </p>
+        <div class="cta">
+          <a class="btn primary" href="#installieren">Zum Schnellstart</a>
+          <a class="btn ghost" href="https://de.aliexpress.com/item/1005012911942193.html">Display bei AliExpress kaufen</a>
+        </div>
+        <p class="need">
+          Open-Source-Selbstbau, kein Fertiggerät. Du brauchst ein laufendes <a href="https://evcc.io">evcc</a> ab 0.316, WLAN am
+          Einbauort und das Guition ESP32-4848S040C.
+        </p>
+        <ul class="facts">
+          <li><b>480 × 480</b> IPS-Touch</li>
+          <li><b>ESP32-S3</b> mit WLAN</li>
+          <li><b>USB-C</b> Strom</li>
+        </ul>
       </div>
     </header>
 
     <main>
-      <section class="wrap scene">
-        <figure>
-          <img
-            src="img/garage-wall.jpg"
-            srcset="img/garage-wall-800.jpg 800w, img/garage-wall.jpg 1600w"
-            sizes="(max-width: 1168px) calc(100vw - 48px), 1120px"
-            width="1600"
-            height="1063"
-            loading="lazy"
-            alt="Das Display hängt in der Garage neben der Wallbox und zeigt 7,4 kW Ladeleistung"
-          />
-          <figcaption>
-            <span><b>Klein wie ein Lichtschalter.</b> 86,5 × 86,5 mm, passt auf eine Unterputzdose neben der Wallbox.</span>
+      <section class="wrap ledger">
+        <article>
+          <h2>Energiefluss auf einen Blick</h2>
+          <p>Ein Balken wie in evcc zeigt live, was vom Dach, aus dem Akku und aus dem Netz kommt – dazu Energie, Dauer und Ø Sonne der Ladung.</p>
+        </article>
+        <article>
+          <h2>Aus drei Metern lesbar</h2>
+          <p>Große Zahlen, Kontrast ≥ 4,5 : 1, Design wie die evcc-Oberfläche – hell, dunkel oder automatisch nach Sonnenstand.</p>
+        </article>
+        <article>
+          <h2>Läuft einfach</h2>
+          <p>Installiert neue Versionen automatisch, wenn die Funktion aktiviert ist, und startet nach einem Stromausfall neu.</p>
+        </article>
+      </section>
+
+      <section class="scale">
+        <figure class="scale-fig">
+          <div class="shot scale-shot">
+            <div class="shot-frame">
+              <picture>
+                <source type="image/avif" srcset="img/scale-wall-1200.avif 1200w, img/scale-wall-1920.avif 1920w, img/scale-wall-2880.avif 2880w" sizes="(max-width: 640px) 640px, 100vw" />
+                <img
+                  src="img/scale-wall-1600.jpg"
+                  width="1600"
+                  height="900"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Lichtschalter, Display und Wallbox nebeneinander an der Garagenwand – das Display ist so groß wie der Schalter"
+                />
+              </picture>
+              <div class="shot-screen">
+                <img src="img/charging-dark.png" width="480" height="480" loading="lazy" alt="" />
+                <img class="shot-glare" src="img/scale-glare.jpg" width="240" height="240" loading="lazy" alt="" />
+              </div>
+              <span class="dim" aria-hidden="true"><i>86,5 mm</i></span>
+            </div>
             <span class="tag">Visualisierung</span>
+          </div>
+          <figcaption class="wrap">
+            <h2>Klein wie ein Lichtschalter.</h2>
+            <p>86,5 × 86,5 mm, passt auf eine Unterputzdose neben der Wallbox.</p>
           </figcaption>
         </figure>
       </section>
 
-      <section class="wrap features">
-        <article>
-          <div class="ico">
-            <svg viewBox="0 0 48 48"><path d="M24 34a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-16a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM22 4h4v6h-4zm0 34h4v6h-4zM4 22h6v4H4zm34 0h6v4h-6zM9.5 12.3l2.8-2.8 4.2 4.2-2.8 2.8zm22 22 2.8-2.8 4.2 4.2-2.8 2.8zM9.5 35.7l4.2-4.2 2.8 2.8-4.2 4.2zm22-22 4.2-4.2 2.8 2.8-4.2 4.2z" /></svg>
-          </div>
-          <h3>Energiefluss auf einen Blick</h3>
-          <p>Ein Balken wie in evcc zeigt live, was vom Dach, aus dem Akku und aus dem Netz kommt – dazu Energie, Dauer und Ø Sonne der Ladung.</p>
-        </article>
-        <article>
-          <div class="ico">
-            <svg viewBox="0 0 48 48"><path d="M20 4h12l-6 16h10L18 44l4-18H12z" /></svg>
-          </div>
-          <h3>Aus drei Metern lesbar</h3>
-          <p>Große Zahlen, Kontrast ≥ 4,5 : 1, Design wie die evcc-Oberfläche – hell, dunkel oder automatisch nach Sonnenstand.</p>
-        </article>
-        <article>
-          <div class="ico">
-            <svg viewBox="0 0 48 48"><path d="M24 6a18 18 0 1 0 0 36 18 18 0 0 0 0-36zm0 4a14 14 0 1 1 0 28 14 14 0 0 1 0-28zm-2 6v10.8l8.6 5.2 2-3.4-6.6-4V16z" /></svg>
-          </div>
-          <h3>Läuft einfach</h3>
-          <p>Kein Flackern bei WLAN-Last, installiert neue Versionen selbst, Neustart nach Stromausfall. Bildschirm geht aus, wenn niemand lädt.</p>
-        </article>
-      </section>
-
       <section class="wrap modes" id="modi">
         <div class="section-head">
-          <p class="eyebrow">Drei Tasten</p>
           <h2>Einstecken, tippen, fertig.</h2>
           <p class="sub">Jede Taste sagt, was sie tut. Im Hintergrund steuert das Display die evcc-Modi.</p>
         </div>
-        <div class="mode-cards">
-          <article class="mode">
-            <div class="pill"><span>Smart</span><small>nur Sonne</small></div>
-            <p>Lädt nur mit Sonnenüberschuss – oder zum günstigen Tarif bzw. nach Ladeplan. Ideal, wenn das Auto länger steht.</p>
-            <code>smart · Immer laden aus</code>
-          </article>
-          <article class="mode active">
-            <div class="pill"><span>Langsam</span><small>lädt immer</small></div>
-            <p>Lädt sofort und ohne Pause mit Mindestleistung, scheint die Sonne, entsprechend mehr. Der Alltagsmodus.</p>
-            <code>smart · Immer laden an ∞</code>
-          </article>
-          <article class="mode">
-            <div class="pill"><span>Schnell</span><small>volle Leistung</small></div>
-            <p>Volle Leistung, egal woher der Strom kommt – für den Moment, in dem es schnell gehen muss.</p>
-            <code>now</code>
-          </article>
+
+        <!-- Die drei Tasten wie am Gerät: Foto und Bildschirm zeigen, wozu der gewählte Modus passt -->
+        <div class="mode-lab">
+          <figure class="mode-stage">
+            <picture class="mode-photo" data-mode="smart">
+              <source type="image/avif" srcset="img/mode-sun-1200.avif 1200w, img/mode-sun-2240.avif 2240w" sizes="(max-width: 1167px) calc(100vw - 48px), 1120px" />
+              <img src="img/mode-sun-1200.jpg" width="1200" height="675" loading="lazy" decoding="async" alt="Haus mit Solardach bei strahlender Sonne, das Auto lädt im Carport" />
+            </picture>
+            <picture class="mode-photo" data-mode="slow">
+              <source type="image/avif" srcset="img/mode-cloud-1200.avif 1200w, img/mode-cloud-2240.avif 2240w" sizes="(max-width: 1167px) calc(100vw - 48px), 1120px" />
+              <img src="img/mode-cloud-1200.jpg" width="1200" height="675" loading="lazy" decoding="async" alt="Dasselbe Haus unter bedecktem Himmel, das Auto lädt im Carport" />
+            </picture>
+            <picture class="mode-photo" data-mode="fast">
+              <source type="image/avif" srcset="img/mode-night-1200.avif 1200w, img/mode-night-2240.avif 2240w" sizes="(max-width: 1167px) calc(100vw - 48px), 1120px" />
+              <img src="img/mode-night-1200.jpg" width="1200" height="675" loading="lazy" decoding="async" alt="Dasselbe Haus am Abend mit erleuchteten Fenstern, das Auto lädt im Carport" />
+            </picture>
+            <div class="unit mode-unit">
+              <div class="unit-screen">
+                <img data-mode="smart" src="img/solar-light.png" width="480" height="480" loading="lazy" alt="Display im Modus Smart: 4,1 kW, 100 % Sonne" />
+                <img data-mode="slow" src="img/charging-light.png" width="480" height="480" loading="lazy" alt="Display im Modus Langsam: 7,4 kW, 72 % Sonne" />
+                <img data-mode="fast" src="img/fast-dark.png" width="480" height="480" loading="lazy" alt="Display im Modus Schnell: 11 kW, 4 % Sonne" />
+              </div>
+            </div>
+            <figcaption class="tag">Visualisierung</figcaption>
+          </figure>
+
+          <div class="mode-keys" role="radiogroup" aria-label="Lademodus">
+            <label class="key">
+              <input class="sr" type="radio" name="mode" value="smart" aria-describedby="mode-smart-text" />
+              <span class="key-face"><b>Smart</b><small>nur Sonne</small></span>
+            </label>
+            <label class="key">
+              <input class="sr" type="radio" name="mode" value="slow" aria-describedby="mode-slow-text" checked />
+              <span class="key-face"><b>Langsam</b><small>lädt immer</small></span>
+            </label>
+            <label class="key">
+              <input class="sr" type="radio" name="mode" value="fast" aria-describedby="mode-fast-text" />
+              <span class="key-face"><b>Schnell</b><small>volle Leistung</small></span>
+            </label>
+          </div>
+
+          <div class="mode-notes">
+            <div class="mode-note" data-mode="smart">
+              <h3>Smart</h3>
+              <p id="mode-smart-text">Lädt nur mit Sonnenüberschuss – oder zum günstigen Tarif bzw. nach Ladeplan. Ideal, wenn das Auto länger steht.</p>
+              <code>smart · Immer laden aus</code>
+            </div>
+            <div class="mode-note" data-mode="slow">
+              <h3>Langsam</h3>
+              <p id="mode-slow-text">Lädt sofort und ohne Pause mit Mindestleistung, scheint die Sonne, entsprechend mehr. Der Alltagsmodus.</p>
+              <code>smart · Immer laden an ∞</code>
+            </div>
+            <div class="mode-note" data-mode="fast">
+              <h3>Schnell</h3>
+              <p id="mode-fast-text">Volle Leistung, egal woher der Strom kommt – für den Moment, in dem es schnell gehen muss.</p>
+              <code>now</code>
+            </div>
+          </div>
         </div>
       </section>
 
       <section class="gallery-section" id="ansichten">
         <div class="wrap">
           <div class="section-head row">
-            <div>
-              <p class="eyebrow">Ansichten</p>
-              <h2>Jeder Zustand, klar erkennbar.</h2>
-            </div>
+            <h2>Jeder Zustand, klar erkennbar.</h2>
             <div class="theme-switch" role="group" aria-label="Design">
               <button type="button" data-theme="light" aria-pressed="false">Hell</button>
               <button type="button" data-theme="dark" aria-pressed="true">Dunkel</button>
             </div>
           </div>
           <div class="gallery">
-            <figure><img data-shot="charging" alt="Lädt mit 7,4 kW, 72 % Sonne" /><figcaption><b>Lädt</b>Fahrzeug mit Ladestand, Leistung und Sonnenanteil</figcaption></figure>
-            <figure><img data-shot="solar" alt="Lädt mit 4,1 kW, 100 % Sonne" /><figcaption><b>Nur Sonne</b>100 % vom Dach, Modus Smart</figcaption></figure>
-            <figure><img data-shot="fast" alt="Lädt mit 11 kW im Modus Schnell" /><figcaption><b>Schnell</b>Volle Leistung aus dem Netz</figcaption></figure>
-            <figure><img data-shot="start" alt="Genug Sonne – Start in 0:45" /><figcaption><b>Gleich geht's los</b>Countdown, bis genug Sonne da ist</figcaption></figure>
-            <figure><img data-shot="nocar" alt="Kein Fahrzeug, 5,3 kW Sonnenüberschuss: 5,0 kW in den Akku, 0,3 kW ins Netz" /><figcaption><b>Kein Fahrzeug</b>Sonnenüberschuss und wohin er geht: in den Akku oder ins Netz – lohnt sich Anstecken gerade?</figcaption></figure>
-            <figure><img data-shot="stale" alt="evcc nicht erreichbar" /><figcaption><b>Ehrlich bei Störungen</b>Zeigt, wenn die Daten nicht aktuell sind</figcaption></figure>
+            <figure><img data-shot="charging" src="img/charging-dark.png" width="480" height="480" loading="lazy" alt="Lädt mit 7,4 kW, 72 % Sonne" /><figcaption><b>Lädt</b>Fahrzeug mit Ladestand, Leistung und Sonnenanteil</figcaption></figure>
+            <figure><img data-shot="solar" src="img/solar-dark.png" width="480" height="480" loading="lazy" alt="Lädt mit 4,1 kW, 100 % Sonne" /><figcaption><b>Nur Sonne</b>100 % vom Dach, Modus Smart</figcaption></figure>
+            <figure><img data-shot="fast" src="img/fast-dark.png" width="480" height="480" loading="lazy" alt="Lädt mit 11 kW im Modus Schnell" /><figcaption><b>Schnell</b>Volle Leistung aus dem Netz</figcaption></figure>
+            <figure><img data-shot="start" src="img/start-dark.png" width="480" height="480" loading="lazy" alt="Genug Sonne – Start in 0:45" /><figcaption><b>Gleich geht's los</b>Countdown, bis genug Sonne da ist</figcaption></figure>
+            <figure><img data-shot="nocar" src="img/nocar-dark.png" width="480" height="480" loading="lazy" alt="Kein Fahrzeug, 5,3 kW Sonnenüberschuss: 5,0 kW in den Akku, 0,3 kW ins Netz" /><figcaption><b>Kein Fahrzeug</b>Sonnenüberschuss und wohin er geht: in den Akku oder ins Netz – lohnt sich Anstecken gerade?</figcaption></figure>
+            <figure><img data-shot="stale" src="img/stale-dark.png" width="480" height="480" loading="lazy" alt="evcc nicht erreichbar" /><figcaption><b>Ehrlich bei Störungen</b>Zeigt, wenn die Daten nicht aktuell sind</figcaption></figure>
           </div>
+        </div>
+      </section>
+
+      <section class="wrap" id="community" aria-labelledby="community-title">
+        <div class="section-head">
+          <h2 id="community-title">Aus der Community</h2>
+        </div>
+        <div class="references">
+          <article>
+            <h3>„Der Star der Show“</h3>
+            <p>Michael Geers hat das Garagendisplay beim Home Assistant Community Day in Mönchengladbach vorgestellt.</p>
+            <a href="https://docs.evcc.io/de/blog/2026/11/10/home-assistant-community-day/">Bericht im evcc-Blog lesen ↗</a>
+          </article>
+          <article>
+            <h3>Im Praxistest bei Smarterkram</h3>
+            <p>Wie kommt die Firmware aufs Display? Smarterkram zeigt die Einrichtung im Video und erklärt, wo das Display im Alltag an seine Grenzen stößt.</p>
+            <a href="https://smarterkram.de/13039/evcc-ohne-handy-steuern/">Zum Test mit Video ↗</a>
+          </article>
         </div>
       </section>
 
       <section class="wrap install" id="installieren">
         <div class="section-head">
-          <p class="eyebrow">Installieren</p>
           <h2>Schnellstart</h2>
           <p class="sub">Du brauchst evcc ab 0.316 mit eingerichtetem Ladepunkt, die evcc-Adresse samt Port und ein USB-Datenkabel. Für die Installation am Computer brauchst du einen Browser mit Web Serial, etwa Chrome, Edge oder Firefox ab Version 151. <a href="quickstart.html" lang="en" hreflang="en">English quick start</a></p>
+          <p class="help-link"><a href="hilfe.html#montage">Hinweise zur Wandmontage und zu Haltern</a></p>
         </div>
 
         <div class="install-grid">
           <ol class="steps">
             <li>
               <h3>Display per USB-C anschließen</h3>
-              <p>Guition <b>ESP32-4848S040C</b> (ESP32-S3, 4″, 480 × 480) mit einem Datenkabel an den Computer stecken – am zuverlässigsten mit USB-A auf USB-C.</p>
+              <p>Guition <b>ESP32-4848S040C</b> (ESP32-S3, 4″, 480 × 480) mit einem USB-Datenkabel an den Computer stecken.</p>
               <a class="buy" href="https://de.aliexpress.com/item/1005012911942193.html">Guition ESP32-4848S040C bei AliExpress kaufen</a>
             </li>
             <li>
@@ -177,11 +263,20 @@
             <li>
               <h3>Mit dem WLAN verbinden</h3>
               <p>Mit dem Handy ins WLAN <b>evcc-Garage</b> wechseln. Öffnet sich die Einrichtung nicht von selbst, ruf <b>192.168.4.1</b> auf. Dort Heimnetz, evcc-Adresse, Port und Ladepunkt eintragen.</p>
+              <p><b>Mehrere Ladepunkte?</b> Im Feld „Ladepunkt-Nr.“ bis zu sechs Nummern durch Kommas trennen. Mit <code>2,1</code> steht Ladepunkt 2 in der Wischreihenfolge vor Ladepunkt 1. Auf dem Display nach links oder rechts wischen.</p>
+              <p>Beim Anstecken kann das Display automatisch zum passenden Ladepunkt wechseln. In der ersten Minute nach der letzten Berührung wechselt es nicht automatisch. Ist die Solarseite als Startseite eingestellt und gerade sichtbar, bleibt sie sichtbar. Die Bildschirm-Abschaltzeit musst du dafür nicht ändern.</p>
+              <p><b>Hausverbrauch, Netz und Hausakku?</b> Auf der optionalen <a href="hilfe.html#solarseite">Solarseite</a> kannst du diese Werte als Kacheln auswählen, sofern evcc sie liefert.</p>
             </li>
           </ol>
 
           <div class="installer">
-            <div class="installer-screen"><img src="img/nocar-light.png" width="480" height="480" alt="" /></div>
+            <figure class="installer-photo">
+              <picture>
+                <source type="image/avif" srcset="img/install-desk-720.avif 720w, img/install-desk-1200.avif 1200w" sizes="(max-width: 900px) calc(100vw - 108px), 420px" />
+                <img src="img/install-desk-900.jpg" width="900" height="600" loading="lazy" decoding="async" alt="Das Display liegt auf dem Schreibtisch und hängt per USB-C-Kabel am Laptop" />
+              </picture>
+              <figcaption class="tag">Visualisierung</figcaption>
+            </figure>
             <esp-web-install-button manifest="firmware/manifest.json">
               <button slot="activate" class="btn primary big">Installieren</button>
               <span slot="unsupported" class="note">Web Serial ist in deinem Browser nicht verfügbar. Bitte Chrome, Edge oder Firefox ab Version 151 am Computer verwenden.</span>
@@ -191,9 +286,14 @@
           </div>
         </div>
 
+        <div class="more">
+          <strong>Am Display: Laden stoppen</strong>
+          <p>Zum gewünschten Ladepunkt wischen und <b>Smart, Langsam oder Schnell 3 Sekunden gedrückt halten</b>. Kurzes Antippen wählt den Modus und gibt das Laden nach einem Stopp wieder frei. Das optionale Passwort schützt die Weboberfläche, nicht die Bedienung am Touchscreen.</p>
+        </div>
+
         <details class="more">
           <summary>Klappt die Installation nicht?</summary>
-          <p><b>Kein passender Port in der Liste:</b> Ein anderes Kabel probieren. Reine Ladekabel übertragen keine Daten, und mit USB-C auf USB-C klappt es nicht an jedem Rechner. Unter Windows heißt der Port „USB-SERIAL CH340 (COM…)“ – fehlt er, ist der CH340-Treiber nicht installiert.</p>
+          <p><b>Kein passender Port in der Liste oder Port lässt sich nicht öffnen:</b> Erst ein anderes USB-Datenkabel probieren, je nach Rechner USB-A auf USB-C oder USB-C auf USB-C. Unter Windows im Geräte-Manager nach „USB-SERIAL CH340 (COM…)“ schauen. <a href="hilfe.html#kein-port">Weitere Tipps zur Portauswahl</a></p>
           <p><b>„Failed to initialize“ und der Tipp mit der BOOT-Taste:</b> Eine Taste braucht dieses Display nicht, es wechselt von selbst in den Installationsmodus. Meist ist der falsche Port gewählt oder ein anderes Programm belegt ihn, etwa ein serieller Monitor. Kabel kurz abziehen und noch einmal versuchen.</p>
           <p><b>Erneut installieren:</b> Ohne Haken bei „Erase device“ bleiben WLAN und Einstellungen erhalten.</p>
         </details>
@@ -218,7 +318,7 @@
         </p>
         <p class="small">
           Kein offizielles evcc-Projekt. Schrift Montserrat (OFL), Icons Shopicons und Material Symbols (Apache-2.0) – wie in der
-          <a href="https://evcc.io">evcc</a>-Oberfläche.
+          <a href="https://evcc.io">evcc</a>-Oberfläche. Die Fotos sind Visualisierungen, die Bildschirminhalte echte Screenshots des Displays.
         </p>
       </div>
     </footer>

@@ -245,10 +245,17 @@ static void flushCb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
   lv_display_flush_ready(disp);
 }
 
+static void (*newTouchCb)(uint32_t);
+
 static void touchCb(lv_indev_t*, lv_indev_data_t* data) {
   uint16_t px, py;
   const bool touched = readTouch(px, py);
-  if (touched) lastTouch = millis();
+  static bool wasTouched = false;
+  if (touched) {
+    lastTouch = millis();
+    if (!wasTouched && newTouchCb) newTouchCb(lastTouch);
+  }
+  wasTouched = touched;
 
   // Erste Berührung bei dunklem Bildschirm nur zum Aufwecken verwenden,
   // bis der Finger wieder losgelassen wird.
@@ -367,6 +374,7 @@ bool display::takeWakeRequest() {
 }
 
 uint32_t display::lastTouchMs() { return lastTouch; }
+void display::onNewTouch(void (*callback)(uint32_t)) { newTouchCb = callback; }
 
 static void put16(uint8_t* p, uint16_t v) {
   p[0] = v;

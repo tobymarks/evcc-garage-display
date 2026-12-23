@@ -75,6 +75,27 @@ static void fallbackAndWrap() {
   assert(!p.keepOn(Mode::Outside, UINT32_MAX, 0, 0, true, false));
 }
 
+static void chargingTimeoutSwitch() {
+  screen::Power p;
+  constexpr uint8_t timeout = 1;
+  constexpr bool noTouch = false;
+  constexpr bool switchOff = false;
+  constexpr bool switchOn = true;
+
+  // Ongoing charging keeps the screen on only when the switch is on.
+  assert(p.keepOn(Mode::Legacy, 60000, 0, timeout, true, noTouch, switchOn));
+  assert(!p.keepOn(Mode::Legacy, 60000, 0, timeout, true, noTouch, switchOff));
+
+  // A charging-state change refreshes the last loadpoint activity time.
+  const uint32_t chargingStarted = 61000;
+  assert(p.keepOn(Mode::Legacy, chargingStarted, chargingStarted, timeout, true, noTouch, switchOff));
+  assert(p.keepOn(Mode::Legacy, 120999, chargingStarted, timeout, true, noTouch, switchOff));
+  assert(!p.keepOn(Mode::Legacy, 121000, chargingStarted, timeout, true, noTouch, switchOff));
+
+  assert(p.keepOn(Mode::Inside, 121001, chargingStarted, timeout, true, noTouch, switchOff));
+  assert(!p.keepOn(Mode::Outside, 121002, chargingStarted, timeout, true, noTouch, switchOn));
+}
+
 static void daylightSaving() {
   assert(setenv("TZ", TIMEZONE, 1) == 0);
   tzset();
@@ -124,6 +145,7 @@ int main() {
   scheduledPower();
   manualSleep();
   fallbackAndWrap();
+  chargingTimeoutSwitch();
   daylightSaving();
   settingsRoundTrip();
 }

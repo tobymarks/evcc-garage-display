@@ -49,7 +49,8 @@ static void writeBmp(const std::string& path) {
 // Sprache über die Umgebungsvariable SIM_LANG (de oder en)
 int main(int argc, char** argv) {
   if (argc < 3) {
-    fprintf(stderr, "Aufruf: sim <Ordner> <Zustand>…  (%s)\n", preview::NAMES);
+    fprintf(stderr, "Aufruf: sim <Ordner> <Zustand>…  (%s, loadmanagement, loadmanagement8, loadmanagement-layout)\n",
+            preview::NAMES);
     return 1;
   }
   const char* language = getenv("SIM_LANG");
@@ -100,6 +101,42 @@ int main(int argc, char** argv) {
                   "Antippen zum Abbrechen."),
                "evcc-Garage");
       ui::showMessage(ICON_SETTINGS, tr("Einstellungen"), text);
+    } else if (!strcmp(argv[i], "loadmanagement") || !strcmp(argv[i], "loadmanagement8") ||
+               !strcmp(argv[i], "loadmanagement-layout")) {
+      preview::scene("charging", v.state, stale);
+      v.loadManagement = true;
+      v.page = 1;
+      v.pageCount = 2;
+      v.circuits.available = true;
+      v.circuits.count = v.circuits.total = !strcmp(argv[i], "loadmanagement8") ? circuit::MAX_CIRCUITS : 3;
+      const char* namesDe[] = {"Haus", "Garage", "Wallbox", "Stromkreis 4", "Stromkreis 5", "Stromkreis 6",
+                               "Stromkreis 7", "Stromkreis 8"};
+      const char* namesEn[] = {"Home", "Garage", "Wallbox", "Circuit 4", "Circuit 5", "Circuit 6",
+                               "Circuit 7", "Circuit 8"};
+      const char* const* names = lang::get() == Lang::En ? namesEn : namesDe;
+      for (size_t j = 0; j < v.circuits.count; ++j) {
+        circuit::State& circuit = v.circuits.values[j];
+        strlcpy(circuit.name, names[j], sizeof(circuit.name));
+        strlcpy(circuit.title, names[j], sizeof(circuit.title));
+        if (j > 0) circuit.parentIndex = j == 2 ? 1 : 0;
+        circuit.power = 1000.0f + j * 1200.0f;
+        circuit.current = 2.0f + j * 2.0f;
+        if (j == 1) circuit.current = 19.0f;
+        if (j == 2) circuit.current = 22.0f;
+        circuit.maxCurrent = 20.0f;
+        circuit.maxPower = 11000.0f;
+        circuit.hasPower = circuit.hasCurrent = circuit.hasMaxCurrent = circuit.hasMaxPower = true;
+        if (j == 1) circuit.hasMaxPower = false;
+      }
+      if (!strcmp(argv[i], "loadmanagement-layout")) {
+        v.circuits.values[0].current = 1234.5f;
+        v.circuits.values[0].maxCurrent = 1000;
+        v.circuits.values[0].power = -123456;
+        v.circuits.values[0].maxPower = 1234500;
+        v.circuits.values[1].hasPower = false;
+        v.circuits.values[2].power = 9999999;
+        v.circuits.values[2].maxPower = 100000000;
+      }
     } else if (!strncmp(argv[i], "pv", 2)) {
       // Solarseite: letzte Seite hinter einem Ladepunkt
       if (!preview::solarScene(argv[i], v.state, v.solarData, v.hour)) {
