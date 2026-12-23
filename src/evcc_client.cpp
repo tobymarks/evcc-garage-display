@@ -130,6 +130,7 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.prioritySoc = root["prio"] | 0.0f;
   s.hasGrid = root["grid"].is<float>();
   s.gridPower = root["grid"] | 0.0f;
+  s.gridPrice = gridprice::parse(root);
   // Passt evcc die Prognose an die echte Erzeugung an, zeigt es die Werte mit diesem Faktor
   const float scale = root["fc"][2] | 1.0f;
   s.solarScale = scale > 0 ? scale : 1.0f;
@@ -506,7 +507,7 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
   }
   // Ältere evcc-Versionen liefern Akku und Netz als batterySoc, batteryPower und gridPower,
   // neuere unter battery.soc, battery.power und grid.power
-  char jq[1664];
+  char jq[1792];
   const int jqLen = snprintf(jq, sizeof(jq),
            "{lps:[.loadpoints[%s]|if . then {title,mode,alwaysCharge,chargePower,charging,connected,chargedEnergy,"
            "chargeDuration,phasesActive,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
@@ -522,8 +523,8 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
            "(if .solarAdjusted then .forecast.solar.scale else null end)] catch null),"
            "pvs:(try [.pv[]|{n:.name,t:.title,p:.power}] catch null),"
            "veh:(try [.vehicles|to_entries[]|{n:.key,t:.value.title,o:any(.value.features[]?;.==\"Offline\")}] catch []),"
-           "ver:.version}",
-           lps.c_str());
+           "cur:.currency,gp:%s,ver:.version}",
+           lps.c_str(), gridprice::JQ);
   if (jqLen >= (int)sizeof(jq)) log_e("jq-Filter abgeschnitten (%d Zeichen)", jqLen);
   stateUrl = server + "/api/state?jq=" + urlEncode(jq);
 

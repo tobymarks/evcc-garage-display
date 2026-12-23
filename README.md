@@ -55,8 +55,9 @@ wie sonst zum Ladepunkt. Tagesverlauf und Tagesertrag kommen aus dem Verlauf von
 Was die Solarseite zeigt, lässt sich unter `/settings` → „Solarseite einrichten“ aus festen Bausteinen wählen; ab
 Werk bleibt sie wie beschrieben. Zur Wahl stehen die **große Zahl** (Erzeugung, Überschuss, Verbrauch, Netz,
 Hausakku), das **Diagramm** (Tagesverlauf, Energiebalken mit Tagesverlauf, Anlagen einzeln) und die **drei
-Kacheln** (heute erzeugt, Rest heute, morgen, Prognose heute, Erzeugung, Überschuss, Verbrauch, Netz, Ladestand
-oder Leistung des Hausakkus oder keine Kachel). Die Seite zeigt eine Vorschau, die sofort reagiert, und lädt auf Wunsch das
+Kacheln** (heute erzeugt, Rest heute, morgen, Prognose heute, Erzeugung, Überschuss, Verbrauch, Netz,
+aktueller Netzstrompreis, Ladestand oder Leistung des Hausakkus oder keine Kachel). Die Seite zeigt eine
+Vorschau, die sofort reagiert, und lädt auf Wunsch das
 echte Bild vom Display. Was evcc nicht liefert, ist dort nicht wählbar. Der Überschuss ist gerechnet wie auf der
 Ladepunktseite ohne Fahrzeug: Einspeisung und, sobald der Hausakku seinen Vorrang erreicht hat, auch seine
 Ladeleistung – für ein Display im Haus: Lohnt es sich gerade, die Spülmaschine einzuschalten?
@@ -301,6 +302,8 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
 `/settings`.
 
 - **23.12.2026**
+  - Solarseite einrichten: Als Kachel ist jetzt auch der aktuelle Netzstrompreis wählbar (#128). Hat evcc für
+    den Moment keinen gültigen Preis, entfällt die Kachel.
   - Wartet das Auto im Modus Smart, nennt die Statuszeile den Beginn des nächsten Zeitfensters unter der in evcc
     gesetzten Grenze: „Günstiger Strom in 2:07 h“ (#112), bei einem CO₂-Tarif „CO2-armer Strom in 2:07 h“ (#115).
   - Neben dem Ladestand steht das geltende Ladelimit, z. B. „82 % → 90 %“ (#130).

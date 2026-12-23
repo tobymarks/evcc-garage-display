@@ -2091,6 +2091,17 @@ static void renderSolar(const UiView& v, bool live) {
         if (s.batterySoc >= 0)
           addPower(s.batteryPower <= -50 ? tr("IN AKKU") : s.batteryPower >= 50 ? tr("AUS AKKU") : tr("AKKU"), fabsf(s.batteryPower));
         break;
+      case SOLAR_TILE_PRICE:
+        // So ausführlich, wie die Breite es zulässt; bei drei Kacheln ohne „/kWh“
+        if (s.gridPrice.known) {
+          using gridprice::Detail;
+          for (Detail detail : {Detail::PerKwh, Detail::Unit, Detail::Rounded}) {
+            gridprice::format(buf, sizeof(buf), s.gridPrice, detail, lang::decimal());
+            if (labelWidth(buf, &font_24) <= tileRoom) break;
+          }
+          addText(tr("NETZPREIS"), buf, tr("PREIS"));
+        }
+        break;
     }
   }
   // Zur Breite zählen die Kacheln, die wirklich zu sehen sind

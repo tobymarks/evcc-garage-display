@@ -4,6 +4,7 @@
 #include "pv_scaling.h"
 
 #include "co2_limit.h"
+#include "grid_price.h"
 #include "phase_selection.h"
 
 // Die drei regulären Modustasten. evcc ab 0.316 kennt intern nur off/smart/now:
@@ -65,6 +66,7 @@ struct EvccState {
   float prioritySoc = 0;      // %, bis hierhin geht die Sonne zuerst in den Hausakku (0 = Fahrzeug zuerst)
   float gridPower = 0;        // W wie in evcc: + = Netzbezug, − = Einspeisung
   bool hasGrid = false;       // evcc kennt die Netzleistung
+  gridprice::Price gridPrice; // aktueller Netzstrompreis
   float minChargePower = 0;   // W, ab diesem Überschuss startet Smart (Mindeststrom × Phasen × 230 V)
   float solarToday = -1;      // Wh, Solarprognose für den Rest des Tages (-1 = keine Prognose)
   float solarTomorrow = -1;   // Wh, Solarprognose für morgen

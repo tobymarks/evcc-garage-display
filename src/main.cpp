@@ -1291,8 +1291,8 @@ static String diagDetails() {
   }
   const EvccState& h = states[0];
   snprintf(buf, sizeof(buf),
-           "Haus: PV %s, Hausakku %s, Netz %s, Prognose %s, Battery Boost in evcc %s, PV-Anlagen %u, Fahrzeuge %u\n",
-           yesNo(h.pvPower >= 0), yesNo(h.batterySoc >= 0), yesNo(h.hasGrid), yesNo(h.solarToday >= 0),
+           "Haus: PV %s, Hausakku %s, Netz %s, Netzpreis %s, Prognose %s, Battery Boost in evcc %s, PV-Anlagen %u, Fahrzeuge %u\n",
+           yesNo(h.pvPower >= 0), yesNo(h.batterySoc >= 0), yesNo(h.hasGrid), yesNo(h.gridPrice.known), yesNo(h.solarToday >= 0),
            yesNo(h.hasBoost), solar.plantTotal, vehicles.count);
   s += buf;
   if (h.solarToday >= 0) {
@@ -1890,10 +1890,10 @@ HOUSE=I('<path d="M8 30 32 9l24 21"/><path d="M15 26v28h34V26"/><path d="M27 54V
 GRID=I('<path d="M24 58 29 8h6l5 50"/><path d="M12 22h40M17 34h30"/>'),
 BAT=I('<rect x="8" y="20" width="42" height="26" rx="6"/><path d="M57 29v8"/><path d="M17 29h18v8H17z" fill="currentColor"/>');
 // Werte von jetzt; ohne Daten von evcc Beispielwerte
-const V=C.v||{pv:4400,sur:3500,home:900,grid:-3000,batp:-500,soc:78,today:18.2,rest:4.3,tom:19,fc:22.5};
+const V=C.v||{pv:4400,sur:3500,home:900,grid:-3000,batp:-500,soc:78,today:18.2,rest:4.3,tom:19,fc:22.5,price:'26{{@dec}}3 ct'};
 const kw=w=>(Math.abs(w)/1000).toFixed(1).replace('.','{{@dec}}'),kwh=e=>e.toFixed(1).replace('.','{{@dec}}')+' kWh';
 const no={bat:'{{evcc meldet keinen Hausakku}}',grid:'{{evcc meldet keine Netzleistung}}',plants:'{{nur bei mehreren PV-Anlagen in evcc}}',
-hist:'{{braucht evcc ab Version 0.319}}',fc:'{{evcc hat keine Solarprognose}}'};
+hist:'{{braucht evcc ab Version 0.319}}',fc:'{{evcc hat keine Solarprognose}}',price:'{{evcc meldet keinen aktuellen Netzpreis}}'};
 const BIG=[{n:'{{Erzeugung}}',d:'{{Was die PV-Anlage gerade liefert}}',lb:'{{Erzeugung jetzt}}',v:kw(V.pv),ic:SUN},
 {n:'{{Überschuss}}',d:'{{Was gerade übrig ist, etwa fürs Auto}}',lb:'{{Überschuss jetzt}}',v:kw(V.sur),ic:SUN},
 {n:'{{Verbrauch}}',d:'{{Verbrauch im Haus ohne Ladepunkte}}',lb:'{{Verbrauch jetzt}}',v:kw(V.home),ic:HOUSE},
@@ -1911,9 +1911,10 @@ const TILE=[{n:'{{Heute erzeugt}}',l:'{{HEUTE}}',w:kwh(V.today),need:'hist'},
 {n:'{{Netz}}',d:'{{jetzt, Einspeisung oder Bezug}}',l:V.grid>0?'{{AUS NETZ}}':'{{INS NETZ}}',w:kw(V.grid)+' kW',need:'grid'},
 {n:'{{Hausakku-Ladestand}}',d:'{{in Prozent}}',l:'{{AKKU}}',w:Math.round(V.soc)+'{{@pct}}',need:'bat'},
 {n:'{{Keine Kachel}}',d:'{{Die anderen Kacheln werden breiter}}',l:'',w:'–'},
-{n:'{{Hausakku-Leistung}}',d:'{{jetzt, beim Laden oder Entladen}}',l:V.batp<=-50?'{{IN AKKU}}':V.batp>=50?'{{AUS AKKU}}':'{{AKKU}}',w:kw(V.batp)+' kW',need:'bat'}];
+{n:'{{Hausakku-Leistung}}',d:'{{jetzt, beim Laden oder Entladen}}',l:V.batp<=-50?'{{IN AKKU}}':V.batp>=50?'{{AUS AKKU}}':'{{AKKU}}',w:kw(V.batp)+' kW',need:'bat'},
+{n:'{{Netzpreis}}',d:'{{jetzt, je kWh Netzbezug}}',l:'{{NETZPREIS}}',w:V.price||'–',need:'price'}];
 // Reihenfolge in der Auswahl; die Nummern stehen so im Speicher des Displays
-const TORD=[0,1,2,3,4,5,6,7,8,10,9];
+const TORD=[0,1,2,3,4,5,6,7,11,8,10,9];
 const SLOTS=[{id:'big',t:'{{Große Zahl}}',o:BIG},{id:'mid',t:'{{Diagramm}}',o:MID},{id:'t1',t:'{{Kachel links}}',o:TILE,ord:TORD},
 {id:'t2',t:'{{Kachel Mitte}}',o:TILE,ord:TORD},{id:'t3',t:'{{Kachel rechts}}',o:TILE,ord:TORD}];
 const DEF=C.second?{big:2,mid:2,t1:4,t2:7,t3:8}:{big:0,mid:C.has.plants?3:1,t1:0,t2:1,t3:2};
@@ -2064,15 +2065,18 @@ static void handleSolarEditor(SolarView view) {
   uint8_t mid = layout.mid;
   if (mid == SOLAR_MID_AUTO)
     mid = layout.big == SOLAR_BIG_SURPLUS ? SOLAR_MID_FLOW : solar.plantCount >= 2 ? SOLAR_MID_PLANTS : SOLAR_MID_CHART;
-  char values[200] = "null";
+  char values[240] = "null";
+  char price[24] = "";
+  if (s.gridPrice.known)
+    gridprice::format(price, sizeof(price), s.gridPrice, gridprice::Detail::Unit, lang::decimal());
   if (data)
     snprintf(values, sizeof(values),
              "{\"pv\":%.0f,\"sur\":%.0f,\"home\":%.0f,\"grid\":%.0f,\"batp\":%.0f,\"soc\":%.0f,\"today\":%.1f,\"rest\":%.1f,"
-             "\"tom\":%.1f,\"fc\":%.1f}",
+             "\"tom\":%.1f,\"fc\":%.1f,\"price\":\"%s\"}",
              fmaxf(0.0f, s.pvPower), ui::surplusPower(s), fmaxf(0.0f, s.homePower), s.gridPower, s.batteryPower,
              fmaxf(0.0f, s.batterySoc), solar.today, fmaxf(0.0f, s.solarToday) / 1000.0f,
-             fmaxf(0.0f, s.solarTomorrow) / 1000.0f, solar.forecastToday);
-  char json[464];
+             fmaxf(0.0f, s.solarTomorrow) / 1000.0f, solar.forecastToday, price);
+  char json[528];
   const PageOrder order = pageOrder(view);
   const bool enabled = st.solarViews.enabled;
   // Ohne Daten von evcc ist unbekannt, was es liefert: dann bleibt alles wählbar. Verlauf und Anlagen
@@ -2080,11 +2084,11 @@ static void handleSolarEditor(SolarView view) {
   snprintf(json, sizeof(json),
            "{\"big\":%u,\"mid\":%u,\"t\":[%u,%u,%u],\"on\":%d,\"saved\":%d,\"second\":%d,\"page\":%d,\"pages\":%d,"
            "\"has\":{\"bat\":%d,\"grid\":%d,\"plants\":%d,"
-           "\"hist\":%d,\"fc\":%d},\"hideRest\":%d,\"v\":%s}",
+           "\"hist\":%d,\"fc\":%d,\"price\":%d},\"hideRest\":%d,\"v\":%s}",
            layout.big, mid, layout.tile[0], layout.tile[1], layout.tile[2], enabled && (!second || st.solarViews.secondEnabled),
            (int)web.arg("saved").toInt(), second, order.index(0, view), order.count(),
            !data || s.batterySoc >= 0, !data || s.hasGrid, !data || !enabled || solar.plantCount >= 2,
-           !data || !enabled || solar.valid, !data || s.solarToday >= 0,
+           !data || !enabled || solar.valid, !data || s.solarToday >= 0, !data || s.gridPrice.known,
            data && s.solarToday >= 0 && !s.showSolarRest(solar.valid), values);
   String h = page(SOLAR_EDITOR_HEAD);
   h.reserve(16384);
