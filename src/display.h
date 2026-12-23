@@ -5,6 +5,7 @@
 class WebServer;
 
 namespace display {
+void testTouch(int x, int y, int x2, int y2, uint32_t ms);  // nur Testfirmware
 // Initialisiert Display, Touch und LVGL. Kalibriert den Touch beim ersten Start
 // oder wenn beim Einschalten der Bildschirm berührt wird.
 // backlightHz ist die Taktung der Hintergrundbeleuchtung ab dem Start.

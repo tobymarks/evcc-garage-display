@@ -173,7 +173,23 @@ static void initTouch() {
 }
 
 // Liefert physische Panel-Koordinaten; der Zustand bleibt, solange kein neuer Messwert vorliegt.
+// NUR TESTFIRMWARE: Berührung über /touch auslösen. Darf nie nach main, denn das umgeht die Touch-PIN.
+static uint32_t testSince = 0, testMs = 0;
+static int testFrom[2], testTo[2];
+void display::testTouch(int x, int y, int x2, int y2, uint32_t ms) {
+  testFrom[0] = x; testFrom[1] = y; testTo[0] = x2; testTo[1] = y2;
+  testSince = millis(); testMs = ms;
+}
+
 static bool readTouch(uint16_t& x, uint16_t& y) {
+  if (testMs) {
+    const uint32_t t = min(millis() - testSince, testMs);
+    x = testFrom[0] + (testTo[0] - testFrom[0]) * (int)t / (int)testMs;
+    y = testFrom[1] + (testTo[1] - testFrom[1]) * (int)t / (int)testMs;
+    if (t < testMs) return true;
+    testMs = 0;
+    return false;
+  }
   if (!touchAddr) return false;
   uint8_t status;
   if (!gtRead(0x814E, &status, 1)) {

@@ -2298,6 +2298,12 @@ static void startWebServer() {
     webWakeRequested = true;
     web.send(200, "text/plain; charset=utf-8", "Bildschirm an\n");
   });
+  guarded("/touch", []() {  // nur Testfirmware
+    const int x = web.arg("x").toInt(), y = web.arg("y").toInt();
+    display::testTouch(x, y, web.hasArg("x2") ? web.arg("x2").toInt() : x, web.hasArg("y2") ? web.arg("y2").toInt() : y,
+                       web.hasArg("ms") ? web.arg("ms").toInt() : 120);
+    web.send(200, "text/plain", "ok\n");
+  });
   guarded("/sleep", []() {
     // Frühere Berührungen und ein früheres /wake dürfen den neuen Befehl nicht überholen.
     handledTouch = display::lastTouchMs();
