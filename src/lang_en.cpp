@@ -26,6 +26,10 @@ static const lang::Pair PAIRS[] = {
     {"CO2-Grenze", "CO2 limit"},
     {"CO2-Grenze wird gesetzt …", "Setting CO2 limit …"},
     {"CO2-Grenze nicht bestätigt", "CO2 limit not confirmed"},
+    {"Phasenwahl", "Phase selection"},
+    {"Aktive Phasen", "Active phases"},
+    {"Phasenwahl wird gesetzt …", "Setting phases …"},
+    {"Phasenwahl nicht bestätigt", "Phase selection not confirmed"},
     {"Abbrechen", "Cancel"},
     {"SONNE", "SOLAR"},
     {"HAUS", "HOME"},
@@ -217,6 +221,10 @@ static const lang::Pair PAIRS[] = {
      "Tapping the vehicle line cycles through the vehicles from evcc."},
     {"Steht neben dem Fahrzeug; antippen stellt es für diese Ladung ein.",
      "Shown next to the vehicle; tap it to set the limit for this charge."},
+    {"Auto, 1-phasig oder 3-phasig über das Zahnrad am Ladepunkt wählen. Nur bei Wallboxen, die selbst "
+     "umschalten; das Ladelimit liegt dann auch dort.",
+     "Choose automatic, 1-phase or 3-phase via the gear at the charging point. Only for chargers that switch "
+     "by themselves; the charge limit moves there too."},
     {"Im Modus Smart die Akku-Anzeige antippen, um den Hausakku dazuzuschalten.",
      "In Smart mode, tap the battery indicator to add power from the home battery."},
     {"Solarseite", "Solar page"},

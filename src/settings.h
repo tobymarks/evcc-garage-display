@@ -27,6 +27,7 @@ struct Settings {
   uint8_t brightnessPct;     // Helligkeit 10–100 %
   bool vehicleSwitch;        // Fahrzeugzeile antippen wechselt das Fahrzeug
   bool chargeLimit;          // Ladelimit neben der Fahrzeugzeile anzeigen und per Antippen einstellen
+  bool phaseSwitch;          // Phasenwahl (Auto/1P/3P) in den Lade-Einstellungen am Display
   uint8_t loadpointTile[3];  // Kacheln bei angestecktem Fahrzeug, von links nach rechts
   SolarSettings solarViews;
   bool loadpointOverview = false;
