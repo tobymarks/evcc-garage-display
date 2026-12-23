@@ -10,6 +10,7 @@
 #include "co2_state.h"
 #include "loadpoint_overview.h"
 #include "phase_state.h"
+#include "price_state.h"
 #include "settings.h"
 #include "solar_hours.h"
 #include "timezones.h"
@@ -30,6 +31,11 @@ struct Co2Request {
   int value;
   uint32_t requestedMs;
 };
+struct PriceRequest {
+  pricelimit::Limit before;
+  int milli;
+  uint32_t requestedMs;
+};
 struct PhasesRequest {
   int before;
   int value;
@@ -45,6 +51,7 @@ struct Slot {
   bool limitEnergy = false;  // Limit in kWh statt in Prozent
   float limit = 0;
   Co2Request co2{};
+  PriceRequest price{};
   PhasesRequest phases{};
   CommandStatus done;
 };
@@ -125,6 +132,7 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   if (!s.smartCostActive)
     s.smartCostIn = hints::secondsUntil(hints::parseTime(lp["smartCostNextStart"] | ""), time(nullptr));
   s.co2Limit = co2::parse(root, lp);
+  s.priceLimit = pricelimit::parse(root, lp);
   s.hasBoost = lp["batteryBoost"].is<bool>();
   s.batteryBoost = lp["batteryBoost"] | false;
   if (root["pv"].is<float>()) s.pvPower = root["pv"];
@@ -424,6 +432,22 @@ static bool setCo2(uint8_t index, Co2Request request, uint32_t session) {
          post(index, path) == HTTP_CODE_OK;
 }
 
+static bool setPrice(uint8_t index, const PriceRequest& request, uint32_t session) {
+  // Wie bei der CO2-Grenze: erst neu abfragen, damit nichts überschrieben wird, was jemand anders gesetzt hat
+  if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
+      millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS)
+    return false;
+  const EvccState& s = shared[index];  // nur dieser Task schreibt shared
+  char path[32];
+  if (!pricelimit::prepareWrite(path, sizeof(path), s.priceLimit, request.before, request.milli) ||
+      !allowTouchDispatch(session))  // die Abfrage kann bis nach der Sperre dauern
+    return false;
+  if (request.milli != pricelimit::NONE) return post(index, path) == HTTP_CODE_OK;
+  const int code = httpRequest(baseUrl[index] + path, "DELETE", nullptr);
+  log_i("DELETE %s%s -> %d", baseUrl[index].c_str(), path, code);
+  return code == HTTP_CODE_OK;
+}
+
 static bool setPhases(uint8_t index, PhasesRequest request, uint32_t session) {
   // Für genau diesen Ladepunkt Fähigkeit und unveränderte Einstellung erneut prüfen.
   if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
@@ -453,6 +477,7 @@ static void task(void*) {
         const bool limitEnergy = slot.limitEnergy;
         const float limit = slot.limit;
         const Co2Request co2 = slot.co2;
+        const PriceRequest price = slot.price;
         const PhasesRequest phases = slot.phases;
         slot.wantedId = 0;
         xSemaphoreGive(lock);
@@ -466,6 +491,7 @@ static void task(void*) {
             case Command::Vehicle: ok = setVehicle(i, vehicle); break;
             case Command::Limit: ok = setLimit(i, limitEnergy, limit); break;
             case Command::Co2: ok = setCo2(i, co2, session); break;
+            case Command::Price: ok = setPrice(i, price, session); break;
             case Command::Phases: ok = setPhases(i, phases, session); break;
             default: break;
           }
@@ -601,6 +627,12 @@ uint32_t evcc::requestCo2(uint8_t index, double before, int value, uint32_t sess
   const Co2Request change{before, value, millis()};
   return request(Command::Co2, index, session, [](Slot& s, const void* v) { s.co2 = *static_cast<const Co2Request*>(v); },
                  &change);
+}
+
+uint32_t evcc::requestPrice(uint8_t index, const pricelimit::Limit& before, int milli, uint32_t session) {
+  const PriceRequest change{before, milli, millis()};
+  return request(Command::Price, index, session,
+                 [](Slot& s, const void* v) { s.price = *static_cast<const PriceRequest*>(v); }, &change);
 }
 
 uint32_t evcc::requestPhases(uint8_t index, int before, int value, uint32_t session) {

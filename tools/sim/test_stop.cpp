@@ -22,6 +22,8 @@ static int limitCalls, co2Calls;
 static bool limitEnergy;
 static float requestedLimit;
 static double co2Before;
+static int priceCalls, requestedPrice;
+static pricelimit::Limit priceBefore;
 static int requestedCo2;
 static int boostCalls, vehicleCalls, settingsCalls;
 static touchpin::Gate* gate;
@@ -1111,6 +1113,103 @@ static void testChargingSettings() {
   touch(false, 300);  // let the page slide finish before the next test
 }
 
+static void testPriceLimit(bool english) {
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.priceButton = view.co2Button = view.limitButton = true;
+  auto& s = view.state;
+  s.valid = s.connected = s.socBased = true;
+  s.mode = ChargeMode::Smart;
+  s.limitSoc = 80;
+  s.priceLimit = {true, true, 0.19};
+  const std::string dot = english ? "." : ",", name = english ? "Price limit" : "Preisgrenze";
+  const char* none = english ? "No limit" : "Keine Grenze";
+  const char* save = english ? "Save" : "Speichern";
+  const char* back = english ? "Back" : "Zurück";
+  auto label = [](const std::string& text) { return visibleLabel(lv_screen_active(), text.c_str()); };
+  auto click = [&](const std::string& text) { assert(label(text)); tap(label(text)); };
+  const std::string row = name + ": 19" + dot + "0 ct/kWh";
+  auto open = [&](const std::string& entry) { click(ICON_SETTINGS); click(entry); };
+  ui::render(view);
+
+  open(row);
+  assert(label("19" + dot + "0 ct/kWh") && priceCalls == 0);
+  click(save);  // unverändert: nichts zu speichern
+  assert(priceCalls == 0 && label(save));
+  // Alle Tasten liegen ohne Überschneidung im Bild
+  const auto noneBox = boundsOf(lv_obj_get_parent(label(none))), saveBox = boundsOf(lv_obj_get_parent(label(save)));
+  const auto stepBox = boundsOf(lv_obj_get_parent(label("-10"))), backBox = boundsOf(lv_obj_get_parent(label(back)));
+  assert(noneBox.x1 >= 0 && noneBox.x2 < saveBox.x1 && saveBox.x2 < 480 && stepBox.y2 < noneBox.y1 && noneBox.y2 < backBox.y1);
+  const auto noneText = boundsOf(label(none));
+  assert(noneText.x1 > noneBox.x1 && noneText.x2 < noneBox.x2);
+  click("+10");
+  click("-1");
+  click("-0" + dot + "1");
+  assert(label("27" + dot + "9 ct/kWh"));
+  click(back);
+  assert(label(row) && priceCalls == 0);  // "Zurück" verwirft
+  click(row);
+  click("-1");
+  click("+0" + dot + "1");
+  click(save);
+  assert(priceCalls == 1 && priceBefore.set && priceBefore.value == 0.19 && requestedPrice == 181 && !label(back));
+
+  view.pendingPrice = true;
+  ui::render(view);
+  assert(label(english ? "Setting price limit …" : "Preisgrenze wird gesetzt …"));
+  open(row);  // bis zur Bestätigung gesperrt
+  assert(!label(save));
+  view.pendingPrice = false;
+  s.priceLimit.value = 0.181f;  // so legt ArduinoJson den Wert ab
+  ui::render(view);
+  click(name + ": 18" + dot + "1 ct/kWh");
+
+  click(none);
+  assert(label(none) && priceCalls == 1);
+  click(none);  // schon entfernt: gesperrt
+  click(save);
+  assert(priceCalls == 2 && requestedPrice == pricelimit::NONE);
+  s.priceLimit = {true};
+  ui::render(view);
+  open(name);
+  click(save);
+  assert(priceCalls == 2);
+  click("-1");
+  assert(label("-1" + dot + "0 ct/kWh"));  // negative Preise gibt es
+  click("+1");
+  click(save);
+  assert(priceCalls == 3 && !priceBefore.set && requestedPrice == 0);
+
+  // Ändert jemand die Grenze in evcc, schließt sich die Auswahl
+  open(name);
+  click("+10");
+  s.priceLimit = {true, true, 0.25};
+  ui::render(view);
+  assert(!label(save) && priceCalls == 3);
+
+  // Währung ohne Untereinheit
+  strcpy(s.gridPrice.currency, "CZK");
+  s.priceLimit.value = 2.5;
+  ui::render(view);
+  open(name + ": 2" + dot + "50 CZK/kWh");
+  click("+1");
+  click("-0" + dot + "1");
+  click("+0" + dot + "01");
+  assert(label("3" + dot + "41 CZK/kWh"));
+  click(save);
+  assert(priceCalls == 4 && requestedPrice == 3410);
+
+  s.priceLimit.supported = false;  // anderer Modus oder kein Tarif
+  ui::render(view);
+  assert(!label(ICON_SETTINGS));
+  s.priceLimit.supported = true;
+  view.readOnly = true;
+  ui::render(view);
+  assert(!label(ICON_SETTINGS));
+  touch(false, 300);
+}
+
 static void testPhaseSelection() {
   UiView view;
   view.page = 2;
@@ -1289,8 +1388,10 @@ int main(int argc, char**) {
             [](double before, int value) { ++co2Calls; co2Before = before; requestedCo2 = value; },
             [](uint8_t page, int before, int value) {
               ++phaseCalls; phasePage = page; phaseBefore = before; requestedPhases = value;
-            });
+            },
+            [](const pricelimit::Limit& before, int milli) { ++priceCalls; priceBefore = before; requestedPrice = milli; });
   testStopHint(english);
+  testPriceLimit(english);
   testChargeHints();
   testGridPriceTile();
   puts("Dense stop hint layout and passive touch tests passed");

@@ -195,6 +195,11 @@ werden erkannt (dann `pv` / `minpv`).
   Die Funktion setzt die Smart-Modus-API ab evcc 0.316 voraus; fehlen notwendige Angaben, bleibt sie ausgeblendet.
   Die Grenze lässt sich in der evcc-Oberfläche wieder entfernen. Eine sehr niedrige Grenze kann das Netzladen
   verzögern. Das Display zeigt dafür keine Ladeprognose.
+- Preisgrenze: Bei einem Preistarif steht an derselben Stelle unter denselben Bedingungen die Preisgrenze des
+  angezeigten Ladepunkts in der Währung von evcc, z. B. „Preisgrenze: 19,0 ct/kWh“. Smart lädt dann auch aus dem
+  Netz, solange der Preis höchstens so hoch ist. „Keine Grenze“ entfernt sie wieder. Gesetzt wird erst mit
+  „Speichern“: `POST /api/loadpoints/<n>/smartcostlimit/<Preis>` bzw. `DELETE /api/loadpoints/<n>/smartcostlimit`;
+  hat sich die Grenze inzwischen in evcc geändert, überschreibt das Display sie nicht
 - Eine Taste zeigt den neuen Modus erst voll an, wenn evcc ihn bestätigt hat (vorher halbtransparent)
 
 ## Flashen
@@ -335,6 +340,8 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
 `/settings`.
 
 - **23.12.2026**
+  - Preisgrenze am Display einstellen: Mit einem dynamischen Stromtarif in evcc öffnet im Modus Smart das Zahnrad
+    neben dem Fahrzeug die Lade-Einstellungen. Dort lässt sich die Preisgrenze setzen, ändern und entfernen (#94).
   - Zwei Solarseiten: Auf Wunsch wechselt das Display selbst zwischen ihnen, nach Erzeugung oder alle 15, 30 oder
     60 Sekunden (#79). Einstellbar unter `/settings` → „Solarseite“.
   - Solarseite: Das Tagesdiagramm stimmt jetzt auch, wenn evcc in einer anderen Zeitzone läuft als das Display, z. B.

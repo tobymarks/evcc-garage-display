@@ -31,6 +31,8 @@ struct UiView {
   float pendingLimit = -1;              // angefragtes Ladelimit (% bzw. kWh), bis evcc es bestätigt; -1 = keins
   bool co2Button = false;
   bool pendingCo2 = false;
+  bool priceButton = false;
+  bool pendingPrice = false;
   bool phasesButton = false;            // Phasenwahl in den Lade-Einstellungen (Einstellung)
   bool pendingPhases = false;
   bool pinSetup = false;                // Titel antippen richtet eine Touch-PIN ein (Einstellung)
@@ -53,11 +55,13 @@ using SwipeCallback = void (*)(int delta);  // +1 = nächster, -1 = vorheriger L
 // Ladelimit gewählt: in Prozent oder (energy) als Energie dieser Ladung in kWh, 0 = kein Limit
 using LimitCallback = void (*)(bool energy, float value);
 using Co2Callback = void (*)(double before, int value);
+// Preisgrenze gespeichert: Tausendstel der Hauptwährung oder pricelimit::NONE
+using PriceCallback = void (*)(const pricelimit::Limit& before, int milli);
 using PhasesCallback = void (*)(uint8_t loadpoint, int before, int value);
 
 void begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost = nullptr,
            Callback onVehicle = nullptr, LimitCallback onLimit = nullptr, Co2Callback onCo2 = nullptr,
-           PhasesCallback onPhases = nullptr);
+           PhasesCallback onPhases = nullptr, PriceCallback onPrice = nullptr);
 // Auswahl des Ladelimits öffnen bzw. schließen (öffnet sich sonst per Antippen des Limits)
 void showLimitPicker(bool show);
 void setNight(bool night);

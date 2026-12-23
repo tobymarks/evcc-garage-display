@@ -58,6 +58,7 @@ static ui::Callback boostCb;
 static ui::Callback vehicleCb;
 static ui::LimitCallback limitCb;
 static ui::Co2Callback co2Cb;
+static ui::PriceCallback priceCb;
 static touchpin::Gate* touchPin;
 enum class PinPage { Closed, Enroll, Confirm, Unlock, Disable };
 static PinPage pinPage = PinPage::Closed;
@@ -257,13 +258,17 @@ static lv_obj_t* pickLbl[PICK_MAX];
 static lv_obj_t* btnPickCancel;
 static lv_obj_t* lblPickCancel;
 static lv_timer_t* pickTimer;
-enum class Picker { Closed, Charging, Limit, Co2, Phases };
+enum class Picker { Closed, Charging, Limit, Co2, Price, Phases };
 static Picker pickPage = Picker::Closed;
 static bool pickFromCharging = false;
 static bool pickerEnergy = false;  // Auswahl in kWh statt in Prozent
 static double co2Before;
 static int co2Draft;
 static bool co2Edited;
+static pricelimit::Limit priceBefore;
+static int priceDraft;  // Tausendstel der Hauptwährung oder pricelimit::NONE
+static bool priceEdited;
+static constexpr int PRICE_NONE = 6, PRICE_SAVE = 7;  // Tasten hinter den sechs Schritten
 static constexpr int PHASE_OPTIONS[] = {0, 1, 3};
 static int phaseBefore;
 static uint8_t phaseLoadpoint;
@@ -605,12 +610,21 @@ static bool canEditCo2(const UiView& v) {
   return co2Shown(v) && v.pendingMode == ChargeMode::None && !v.pendingCo2;
 }
 
+static bool priceShown(const UiView& v) {
+  return v.priceButton && v.state.valid && v.state.priceLimit.supported && v.wifiConnected && !v.stale && !v.solar &&
+         !v.loadManagement && !v.readOnly;
+}
+
+static bool canEditPrice(const UiView& v) {
+  return priceShown(v) && v.pendingMode == ChargeMode::None && !v.pendingPrice;
+}
+
 static bool phasesShown(const UiView& v) {
   return phasesCb && v.phasesButton && v.state.valid && phases::valid(v.state.phaseSelection.configured) &&
          v.wifiConnected && !v.stale && !v.solar && !v.loadManagement && !v.readOnly;
 }
 
-static bool chargingSettingsShown(const UiView& v) { return co2Shown(v) || phasesShown(v); }
+static bool chargingSettingsShown(const UiView& v) { return co2Shown(v) || priceShown(v) || phasesShown(v); }
 
 static bool canEditPhases(const UiView& v) {
   return phasesShown(v) && v.pendingMode == ChargeMode::None && !v.pendingPhases;
@@ -628,6 +642,7 @@ static void openPicker(Picker page) {
   if (!hasLastView || lastView.overview) return;
   if (page == Picker::Charging && !chargingSettingsShown(lastView)) return;
   if (page == Picker::Co2 && !canEditCo2(lastView)) return;
+  if (page == Picker::Price && !canEditPrice(lastView)) return;
   if (page == Picker::Phases && !canEditPhases(lastView)) return;
   if (page == Picker::Limit && !canOpenLimit(lastView)) return;
   pickFromCharging = pickPage == Picker::Charging && page != Picker::Charging;
@@ -639,6 +654,10 @@ static void openPicker(Picker page) {
     co2Before = lastView.state.co2Limit.value;
     co2Draft = co2Before == co2::UNSET ? 0 : (int)lround(co2Before);
     co2Edited = false;
+  } else if (page == Picker::Price) {
+    priceBefore = lastView.state.priceLimit;
+    priceDraft = pricelimit::toMilli(priceBefore);
+    priceEdited = false;
   } else if (page == Picker::Phases) {
     phaseBefore = lastView.state.phaseSelection.configured;
     phaseLoadpoint = lastView.loadpoint;
@@ -659,12 +678,14 @@ static void onPickCancel(lv_event_t*) {
   else closePicker();
 }
 
+static bool priceSubunit() { return gridprice::subunit(lastView.state.gridPrice.currency); }
+
 static void onPick(lv_event_t* e) {
   if (!allowTouchChange()) return;
   const int i = (int)(intptr_t)lv_event_get_user_data(e);
   if (pickPage == Picker::Charging) {
     if (i == 0) openPicker(Picker::Limit);
-    if (i == 1) openPicker(Picker::Co2);
+    if (i == 1) openPicker(priceShown(lastView) ? Picker::Price : Picker::Co2);
     if (i == 2) openPicker(Picker::Phases);
     return;
   }
@@ -684,6 +705,20 @@ static void onPick(lv_event_t* e) {
     } else if (i >= 0 && i < CO2_SAVE) {
       co2Draft = LV_MAX(0, LV_MIN(co2::MAX_VALUE, co2Draft + CO2_STEPS[i]));
       co2Edited = true;
+      lv_timer_reset(pickTimer);
+      renderPicker();
+    }
+    return;
+  }
+  if (pickPage == Picker::Price) {
+    if (!canEditPrice(lastView) || !pricelimit::same(lastView.state.priceLimit, priceBefore)) return closePicker();
+    if (i == PRICE_SAVE) {
+      closePicker();
+      if (priceCb && priceEdited && !pricelimit::confirmed(priceBefore, priceDraft)) priceCb(priceBefore, priceDraft);
+    } else if (i >= 0 && i <= PRICE_NONE) {
+      priceDraft = i == PRICE_NONE ? pricelimit::NONE
+                                   : pricelimit::add(priceDraft, pricelimit::step(i, priceSubunit()));
+      priceEdited = true;
       lv_timer_reset(pickTimer);
       renderPicker();
     }
@@ -1662,6 +1697,8 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     snprintf(buf, len, tr("Ladepunkt ist aus – Modus wählen"));
   } else if (v.pendingCo2) {
     snprintf(buf, len, tr("CO2-Grenze wird gesetzt …"));
+  } else if (v.pendingPrice) {
+    snprintf(buf, len, tr("Preisgrenze wird gesetzt …"));
   } else if (!s.connected && house && s.minChargePower > 0) {
     // Hilft bei der Entscheidung: reicht die Sonne gerade für Smart?
     if (surplus(s) >= s.minChargePower) {
@@ -1761,20 +1798,34 @@ static int renderLimitButton(const UiView& v, bool shared) {
 
 static const char* phaseName(int value) { return value == 0 ? "Auto" : value == 1 ? "1P" : "3P"; }
 
+// "19,0 ct/kWh" in der Währung von evcc
+static void formatPriceLimit(char* buf, size_t len, double value) {
+  gridprice::Price price = lastView.state.gridPrice;
+  price.value = value;
+  gridprice::format(buf, len, price, gridprice::Detail::PerKwh, lang::decimal());
+}
+
 static void renderChargingPicker() {
   const UiView& v = lastView;
   const Theme& t = *theme;
   lv_label_set_text(lblPickTitle, tr("Lade-Einstellungen"));
   lv_label_set_text(lblPickSub, "");
   const bool limit = limitShown(v);
-  const bool rows[] = {limit, co2Shown(v), phasesShown(v)};
+  const bool rows[] = {limit, co2Shown(v) || priceShown(v), phasesShown(v)};
   if (limit) {
     char value[24];
     formatLimit(v, value, sizeof(value), true);
     lv_label_set_text_fmt(pickLbl[0], "%s: %s", tr("Ladelimit"), value);
   }
   const double co2Value = v.state.co2Limit.value;
-  if (rows[1] && co2Value == co2::UNSET) {
+  const pricelimit::Limit& price = v.state.priceLimit;
+  if (priceShown(v) && !price.set) {
+    lv_label_set_text(pickLbl[1], tr("Preisgrenze"));
+  } else if (priceShown(v)) {
+    char value[40];
+    formatPriceLimit(value, sizeof(value), price.value);
+    lv_label_set_text_fmt(pickLbl[1], "%s: %s", tr("Preisgrenze"), value);
+  } else if (rows[1] && co2Value == co2::UNSET) {
     lv_label_set_text(pickLbl[1], tr("CO2-Grenze"));
   } else if (rows[1]) {
     char value[24];
@@ -1789,7 +1840,7 @@ static void renderChargingPicker() {
     const bool shown = i < 3 && rows[i];
     setVisible(pickBtn[i], shown);
     if (!shown) continue;
-    const bool enabled = i == 0 || (i == 1 ? canEditCo2(v) : canEditPhases(v));
+    const bool enabled = i == 0 || (i == 1 ? canEditCo2(v) || canEditPrice(v) : canEditPhases(v));
     const bool pending = i == 0 && v.pendingLimit >= 0;
     lv_obj_set_size(pickBtn[i], CONTENT_W, 72);
     lv_obj_set_pos(pickBtn[i], MARGIN, PICK_TOP + row++ * (72 + PICK_GAP));
@@ -1840,6 +1891,50 @@ static void renderCo2Picker() {
   }
 }
 
+static void renderPricePicker() {
+  const Theme& t = *theme;
+  lv_label_set_text(lblPickTitle, tr("Preisgrenze"));
+  if (priceDraft == pricelimit::NONE) {
+    lv_label_set_text(lblPickSub, tr("Keine Grenze"));
+  } else {
+    char value[40];
+    formatPriceLimit(value, sizeof(value), priceEdited ? priceDraft / 1000.0 : priceBefore.value);
+    lv_label_set_text(lblPickSub, value);
+  }
+  const int third = (CONTENT_W - 2 * PICK_GAP) / 3, half = (CONTENT_W - PICK_GAP) / 2;
+  for (int i = 0; i < PICK_MAX; i++) {
+    setVisible(pickBtn[i], i <= PRICE_SAVE);
+    if (i > PRICE_SAVE) continue;
+    const bool step = i < PRICE_NONE;
+    const bool enabled = step || (i == PRICE_NONE ? priceDraft != pricelimit::NONE
+                                                  : priceEdited && !pricelimit::confirmed(priceBefore, priceDraft));
+    const int w = step ? third : half, column = step ? i % 3 : i - PRICE_NONE, row = step ? i / 3 : 2;
+    lv_obj_set_size(pickBtn[i], w, 72);
+    lv_obj_set_pos(pickBtn[i], MARGIN + column * (w + PICK_GAP), PICK_TOP + row * (72 + PICK_GAP));
+    lv_obj_set_style_text_font(pickLbl[i], &font_26, 0);
+    if (step) {
+      // Beschriftung in der angezeigten Einheit: ±10, ±1, ±0,1 ct bzw. ±1, ±0,1, ±0,01
+      const bool sub = priceSubunit();
+      char text[12];
+      snprintf(text, sizeof(text), "%+.*f", sub ? column / 2 : column,
+               pricelimit::step(i, sub) / (sub ? 10.0 : 1000.0));
+      if (char* point = strchr(text, '.')) *point = lang::decimal();
+      lv_label_set_text(pickLbl[i], text);
+    } else {
+      lv_label_set_text(pickLbl[i], i == PRICE_NONE ? tr("Keine Grenze") : tr("Speichern"));
+    }
+    if (enabled)
+      lv_obj_add_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    else
+      lv_obj_remove_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(pickBtn[i], t.box, 0);
+    lv_obj_set_style_bg_color(pickBtn[i], t.pressed, LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(pickBtn[i], t.border, 0);
+    lv_obj_set_style_text_color(pickLbl[i], t.text, 0);
+    lv_obj_set_style_text_opa(pickLbl[i], enabled ? LV_OPA_COVER : LV_OPA_30, 0);
+  }
+}
+
 static void renderPhasePicker() {
   const Theme& t = *theme;
   lv_label_set_text(lblPickTitle, tr("Phasenwahl"));
@@ -1869,6 +1964,7 @@ static void renderPicker() {
   lv_label_set_text(lblPickCancel, pickFromCharging && chargingSettingsShown(lastView) ? tr("Zurück") : tr("Abbrechen"));
   if (pickPage == Picker::Charging) return renderChargingPicker();
   if (pickPage == Picker::Co2) return renderCo2Picker();
+  if (pickPage == Picker::Price) return renderPricePicker();
   if (pickPage == Picker::Phases) return renderPhasePicker();
   lv_label_set_text(lblPickTitle, tr("Ladelimit"));
   const UiView& v = lastView;
@@ -2457,6 +2553,7 @@ void ui::render(const UiView& v) {
   const bool limit = limitShown(v);
   if (pageChanged || v.solar || v.overview || v.loadManagement || (pickPage == Picker::Charging && !shared) ||
       (pickPage == Picker::Co2 && (!canEditCo2(v) || co2Before != s.co2Limit.value)) ||
+      (pickPage == Picker::Price && (!canEditPrice(v) || !pricelimit::same(priceBefore, s.priceLimit))) ||
       (pickPage == Picker::Phases && !currentPhasePicker(v)) ||
       (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased)))
     closePicker();
@@ -2667,10 +2764,11 @@ bool ui::decoAskOpen() { return askOpen(); }
 void ui::onDecoAnswer(DecoCallback cb) { decoCb = cb; }
 
 void ui::begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost,
-               Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2, PhasesCallback onPhases) {
+               Callback onVehicle, LimitCallback onLimit, Co2Callback onCo2, PhasesCallback onPhases, PriceCallback onPrice) {
   limitCb = onLimit;
   co2Cb = onCo2;
   phasesCb = onPhases;
+  priceCb = onPrice;
   modeCb = onMode;
   boostCb = onBoost;
   vehicleCb = onVehicle;

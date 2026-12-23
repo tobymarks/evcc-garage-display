@@ -53,6 +53,8 @@ jobs:
           "$build/pv-scaling"
           c++ -std=c++11 -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/co2_limit.cpp -o "$build/co2-limit"
           "$build/co2-limit"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/price_limit.cpp -o "$build/price-limit"
+          "$build/price-limit"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc -I.pio/libdeps/panel/ArduinoJson/src tests/phase_selection.cpp -o "$build/phase-selection"
           "$build/phase-selection"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/charge_hints.cpp -o "$build/charge-hints"
