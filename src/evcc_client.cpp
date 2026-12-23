@@ -11,6 +11,7 @@
 #include "loadpoint_overview.h"
 #include "phase_state.h"
 #include "settings.h"
+#include "solar_hours.h"
 #include "timezones.h"
 
 static SemaphoreHandle_t lock;
@@ -239,10 +240,10 @@ static bool fetchSolar() {
       float* target = !strcmp(group, "pv") ? solar.hourEnergy : !strcmp(group, "forecast") ? solar.hourForecast : nullptr;
       if (!target) continue;
       for (JsonObject slot : series["data"].as<JsonArray>()) {
-        const char* start = slot["start"] | "";
-        if (strlen(start) < 13) continue;
-        const int hour = (start[11] - '0') * 10 + (start[12] - '0');
-        if (hour >= 0 && hour < 24) target[hour] += slot["energy"] | 0.0f;
+        time_t start;
+        if (!solarhours::parseTimestamp(slot["start"] | "", start)) continue;
+        const int hour = solarhours::hourOf(start, dayStart, dayEnd);
+        if (hour >= 0) target[hour] += slot["energy"] | 0.0f;
       }
     }
   }
@@ -261,10 +262,10 @@ static bool fetchSolar() {
     if (!deserializeJson(doc, body)) {
       JsonArray rows = doc["result"].is<JsonArray>() ? doc["result"].as<JsonArray>() : doc.as<JsonArray>();
       for (JsonArray row : rows) {
-        const int hour = row[0] | -1;
+        const int hour = solarhours::hourOf(dayStart + (row[0] | -1) * 3600, dayStart, dayEnd);
         const float kwh = (row[1] | 0.0f) / 1000.0f;
         // Für die laufende Stunde kennt jede Quelle nur einen Teil: der größere Wert zählt
-        if (hour >= 0 && hour < 24 && kwh > solar.hourForecast[hour]) solar.hourForecast[hour] = kwh;
+        if (hour >= 0 && kwh > solar.hourForecast[hour]) solar.hourForecast[hour] = kwh;
       }
     }
   }
