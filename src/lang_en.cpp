@@ -195,6 +195,16 @@ static const lang::Pair PAIRS[] = {
     {"Zweite Solarseite anzeigen", "Show second solar page"},
     {"Beim Wischen direkt nach der ersten Solarseite. Beide Seiten nutzen dieselbe PV-Nennleistung (kWp).", "Swipe past the first solar page to reach it. Both pages use the same rated PV capacity (kWp)."},
     {"Die PV-Nennleistung (kWp) wird in der ersten Solarseite eingestellt und gilt für beide Seiten.", "Rated PV capacity (kWp) is set in the first solar page editor and applies to both pages."},
+    {"Zwischen den Solarseiten wechseln", "Switch between the solar pages"},
+    {"Nach Erzeugung: Mit Solarstrom ist die erste Seite zu sehen, ohne die zweite. Nach dem Wischen bleibt "
+     "die gewählte Seite eine Minute stehen.",
+     "By production: shows the first page while there is solar power and the second when there is none. After a swipe, "
+     "the chosen page stays for one minute."},
+    {"Nur durch Wischen", "Only by swiping"},
+    {"Nach Erzeugung", "By production"},
+    {"Alle 15 Sekunden", "Every 15 seconds"},
+    {"Alle 30 Sekunden", "Every 30 seconds"},
+    {"Alle 60 Sekunden", "Every 60 seconds"},
     {"Speichern und Solarseite einrichten", "Save and set up solar page"},
     {"Speichern und zweite Solarseite einrichten", "Save and set up second solar page"},
     {"Speichern und neu starten", "Save and restart"},
