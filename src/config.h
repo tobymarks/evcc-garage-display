@@ -62,6 +62,7 @@ enum : uint8_t {
   SOLAR_TILE_TODAY, SOLAR_TILE_REST, SOLAR_TILE_TOMORROW, SOLAR_TILE_FORECAST, SOLAR_TILE_PV,
   SOLAR_TILE_SURPLUS, SOLAR_TILE_HOME, SOLAR_TILE_GRID, SOLAR_TILE_BATTERY, SOLAR_TILE_NONE,
   SOLAR_TILE_BATTERY_POWER,  // später dazugekommen, deshalb hinter NONE (#42)
+  SOLAR_TILE_PRICE,          // aktueller Netzstrompreis (#128)
   SOLAR_TILE_COUNT
 };
 #define MIN_BACKLIGHT_HZ 100   // einstellbarer Bereich für die Taktung der Hintergrundbeleuchtung (/backlight)

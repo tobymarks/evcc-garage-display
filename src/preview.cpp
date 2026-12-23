@@ -228,6 +228,8 @@ bool preview::solarScene(const char* name, EvccState& p, EvccSolar& solar, int8_
   house(p, 4400, 900, -3200, -300);
   p.solarToday = 4300;
   p.solarTomorrow = 19000;
+  p.gridPrice.known = true;
+  p.gridPrice.value = 0.263;
   solar = EvccSolar();
   solar.valid = true;
   solar.plantTotal = solar.plantCount = 1;

@@ -90,6 +90,10 @@ static void testPersistence() {
   writeSolarSettings(prefs, boot);
   boot = readSolarSettings(prefs);
   assert(!boot.enabled && !boot.secondEnabled && boot.secondary.big == SOLAR_BIG_GRID);
+  boot.primary.tile[1] = SOLAR_TILE_PRICE;
+  writeSolarSettings(prefs, boot);
+  assert(prefs.data.at("st2") == 11);  // gespeicherte Nummern dürfen sich nie verschieben
+  assert(readSolarSettings(prefs).primary.tile[1] == SOLAR_TILE_PRICE);
   prefs.data["s2big"] = prefs.data["s2mid"] = prefs.data["s2t1"] = 255;
   boot = readSolarSettings(prefs);
   assert(boot.secondary.big == SOLAR_BIG_HOME && boot.secondary.mid == SOLAR_MID_FLOW);

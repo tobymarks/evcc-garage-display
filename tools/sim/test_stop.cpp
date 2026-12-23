@@ -2,6 +2,9 @@
 #include <assert.h>
 #include <lvgl.h>
 
+#include <algorithm>
+#include <string>
+
 #include "icons.h"
 #include "lang.h"
 #include "touch_pin.h"
@@ -474,6 +477,46 @@ static UiView denseLoadpoint() {
 }
 
 // Nächstes Zeitfenster in der Statuszeile und Ladeziel neben dem Ladestand
+static void testGridPriceTile() {
+  lv_obj_t* screen = lv_screen_active();
+  const bool en = lang::get() == Lang::En;
+  const char* caption = en ? "GRID PRICE" : "NETZPREIS";
+  UiView v;
+  v.solar = v.wifiConnected = v.state.valid = v.state.hasGrid = v.solarData.valid = true;
+  v.stale = false;
+  v.state.pvPower = 3200;
+  v.state.batterySoc = 60;
+  auto show = [&](double price, uint8_t left, uint8_t right, const char* expected) {
+    v.state.gridPrice.known = true;
+    v.state.gridPrice.value = price;
+    v.solarTile[0] = left;
+    v.solarTile[1] = SOLAR_TILE_PRICE;
+    v.solarTile[2] = right;
+    ui::render(v);
+    lv_obj_update_layout(screen);
+    std::string text = expected;
+    if (en) std::replace(text.begin(), text.end(), ',', '.');
+    auto* label = visibleLabel(screen, caption);
+    auto* value = visibleLabel(screen, text.c_str());
+    assert(label && value);
+    const auto box = boundsOf(lv_obj_get_parent(value));
+    for (auto* part : {label, value}) {
+      const auto area = boundsOf(part);
+      assert(area.x1 >= box.x1 && area.x2 <= box.x2 - 8);
+    }
+  };
+  constexpr uint8_t none = SOLAR_TILE_NONE;
+  show(0.2625, SOLAR_TILE_TODAY, SOLAR_TILE_BATTERY, "26,3 ct");
+  show(-0.1234, SOLAR_TILE_TODAY, SOLAR_TILE_BATTERY, "-12,3 ct");
+  show(0, SOLAR_TILE_TODAY, SOLAR_TILE_BATTERY, "0,0 ct");
+  show(0.2625, SOLAR_TILE_TODAY, none, "26,3 ct/kWh");
+  show(0.2625, none, none, "26,3 ct/kWh");
+  v.state.gridPrice.known = false;
+  v.solarTile[2] = SOLAR_TILE_BATTERY;
+  ui::render(v);
+  assert(!visibleLabel(screen, caption) && visibleLabel(screen, en ? "BATTERY" : "AKKU"));
+}
+
 static void testChargeHints() {
   lv_obj_t* screen = lv_screen_active();
   const bool en = lang::get() == Lang::En;
@@ -1042,6 +1085,7 @@ int main(int argc, char**) {
             });
   testStopHint(english);
   testChargeHints();
+  testGridPriceTile();
   puts("Dense stop hint layout and passive touch tests passed");
   if (english) return 0;
   testEnergyFlowOrder();
