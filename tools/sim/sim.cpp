@@ -45,6 +45,18 @@ static void writeBmp(const std::string& path) {
   fclose(f);
 }
 
+// Sichtbare Beschriftung suchen, die mit text beginnt, und die Taste dazu auslösen
+static bool click(lv_obj_t* obj, const char* text) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_HIDDEN)) return false;
+  if (lv_obj_check_type(obj, &lv_label_class) && !strncmp(lv_label_get_text(obj), text, strlen(text))) {
+    while (obj && !lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) obj = lv_obj_get_parent(obj);
+    return obj && lv_obj_send_event(obj, LV_EVENT_CLICKED, nullptr) == LV_RESULT_OK;
+  }
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); i++)
+    if (click(lv_obj_get_child(obj, i), text)) return true;
+  return false;
+}
+
 // sim <Ausgabeordner> <Zustand>… – je Zustand <Zustand>-light.bmp und <Zustand>-dark.bmp
 // Sprache über die Umgebungsvariable SIM_LANG (de oder en)
 int main(int argc, char** argv) {
@@ -94,6 +106,7 @@ int main(int argc, char** argv) {
                              (v.pageCount > 1 ? "-lp" + std::to_string(v.page + 1) : "");
     // "settings": Hinweis beim Öffnen der Einstellungen (Text wie in main.cpp)
     const bool settings = !strcmp(argv[i], "settings");
+    const bool price = !strcmp(argv[i], "price");
     if (settings) {
       char text[200];
       snprintf(text, sizeof(text),
@@ -137,6 +150,11 @@ int main(int argc, char** argv) {
         v.circuits.values[2].power = 9999999;
         v.circuits.values[2].maxPower = 100000000;
       }
+    } else if (price) {
+      // Geöffnete Einstellung der Preisgrenze (Zahnrad neben dem Fahrzeug)
+      preview::scene("cheap", v.state, stale);
+      v.priceButton = true;
+      v.state.priceLimit = {true, true, 0.19};
     } else if (!strncmp(argv[i], "pv", 2)) {
       // Solarseite: letzte Seite hinter einem Ladepunkt
       if (!preview::solarScene(argv[i], v.state, v.solarData, v.hour)) {
@@ -162,6 +180,10 @@ int main(int argc, char** argv) {
         ui::showMain();
         ui::render(v);
         ui::showLimitPicker(pick);
+        if (price) {
+          click(lv_screen_active(), ICON_SETTINGS);
+          click(lv_screen_active(), tr("Preisgrenze"));
+        }
         if (fly) ui::chargeStarted();
         if (ask) ui::askDeco();
         if (rs) {  // wie ein Finger auf der großen Zahl
