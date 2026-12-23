@@ -76,6 +76,18 @@ eindeutig zugeordnet und alle Werte gesetzt, zeigen die Balken den Anteil an der
 bei 1,3 kW von 9 kWp). Fehlt ein Wert oder ein eindeutiger Zählername, oder werden Anlagen zusammengefasst, bleiben alle
 Balken relativ. Die Vorschau im Browser verwendet Beispielbalken; das echte Bild zeigt die gespeicherte Skalierung.
 
+**Lastmanagementseite (Schalter unter `/settings`, ab Werk aus):** zeigt die Stromkreise aus evcc hierarchisch mit
+je einem Balken für Strom und Leistung. Neben jedem Balken stehen aktueller Wert und Limit; fehlende Werte oder
+Limits erscheinen als `-`. Der belegte Anteil ist grün, ab 95 % orange und bei Überschreitung rot; der freie Anteil
+ist grau. Ab 95 % werden auch die Werte orange, über dem Limit rot dargestellt. Die Stromstärke ist der Wert der
+stärksten Phase, kein addierter Gesamtstrom. Bei vielen Stromkreisen lässt sich die Seite vertikal scrollen;
+bis zu acht Stromkreise werden dargestellt, weitere gezählt.
+Bei unterbrochener Verbindung bleiben die letzten Werte sichtbar und werden als veraltet gekennzeichnet.
+Die Seite folgt beim Wischen auf die Solarseite; ist diese ausgeschaltet, steht sie hinter den Ladepunkten. Die
+Übersicht für zwei Ladepunkte bleibt die letzte Seite. Die Daten kommen aus `/api/state`; lange Stromkreisnamen werden für die Anzeige gekürzt. Eine Vorschau mit Beispieldaten
+erzeugt `./tools/sim/render.sh <Ordner> loadmanagement`;
+`loadmanagement-layout` zeigt zusätzlich lange, negative und fehlende Werte.
+
 **Design:** angelehnt an die evcc-Weboberfläche (ab 0.317): gleiche Farben, Schrift (Montserrat) und Icons –
 hell, dunkel oder automatisch nach Sonnenstand. Die Helligkeit ist fest (ab Werk 100 %, unter
 `/settings` in 10-%-Schritten einstellbar) – es gibt keine Nachtdimmung, in der Garage ist Licht, wenn jemand
@@ -302,6 +314,8 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
 `/settings`.
 
 - **23.12.2026**
+  - Neue Lastmanagementseite (ab Werk aus): zeigt die Stromkreise aus evcc mit Strom, Leistung und Limits, warnt ab
+    95 % und bei Überschreitung (#138, danke an @Brinkmann1). Einschalten unter `/settings` → „Lastmanagement“.
   - Solarseite einrichten: Als Kachel ist jetzt auch der aktuelle Netzstrompreis wählbar (#128). Hat evcc für
     den Moment keinen gültigen Preis, entfällt die Kachel.
   - Wartet das Auto im Modus Smart, nennt die Statuszeile den Beginn des nächsten Zeitfensters unter der in evcc

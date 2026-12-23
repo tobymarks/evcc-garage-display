@@ -27,6 +27,7 @@ static int boostCalls, vehicleCalls, settingsCalls;
 static touchpin::Gate* gate;
 static int phaseCalls, phaseBefore, requestedPhases;
 static uint8_t phasePage;
+static uint16_t framebuffer[480 * 480];
 
 uint32_t millis() { return ticks; }
 
@@ -123,6 +124,206 @@ static lv_obj_t* visibleLabel(lv_obj_t* obj, const char* text, bool prefix = fal
     if (auto* match = visibleLabel(lv_obj_get_child(obj, i), text, prefix)) return match;
   }
   return nullptr;
+}
+
+static void testLoadManagementBattery() {
+  UiView view;
+  view.wifiConnected = true;
+  view.stale = false;
+  view.boostButton = true;
+  view.state.valid = view.state.connected = view.state.hasBoost = true;
+  view.state.mode = ChargeMode::Smart;
+  view.state.batterySoc = 53;
+  strcpy(view.clock, "10:03");
+
+  auto* screen = lv_screen_active();
+  ui::render(view);
+  assert(visibleLabel(screen, ICON_BATTERY " 53 %"));
+
+  view.loadManagement = true;
+  view.wifiConnected = false;
+  ui::render(view);
+  lv_obj_update_layout(screen);
+  assert(!visibleLabel(screen, ICON_BATTERY " 53 %"));
+  const auto title = boundsOf(visibleLabel(screen, "Lastmanagement"));
+  const auto warning = boundsOf(visibleLabel(screen, ICON_WIFI_OFF));
+  const auto clock = boundsOf(visibleLabel(screen, "10:03"));
+  assert(title.x2 < warning.x1 && warning.x2 < clock.x1);
+
+  view.loadManagement = false;
+  view.solar = true;
+  ui::render(view);
+  assert(visibleLabel(screen, ICON_BATTERY " 53 %"));
+  view.solar = false;
+  ui::render(view);
+  assert(visibleLabel(screen, ICON_BATTERY " 53 %"));
+}
+
+static void testLoadManagementEnglish() {
+  lang::set(Lang::En);
+  UiView view;
+  view.wifiConnected = view.state.valid = view.loadManagement = true;
+  view.stale = false;
+  strcpy(view.clock, "10:03");
+  auto* screen = lv_screen_active();
+
+  ui::render(view);
+  assert(visibleLabel(screen, "Load management"));
+  assert(visibleLabel(screen, "No circuits configured in evcc"));
+  view.circuits.available = true;
+  ui::render(view);
+  assert(visibleLabel(screen, "No circuits configured in evcc"));
+
+  view.wifiConnected = false;
+  ui::render(view);
+  lv_obj_update_layout(screen);
+  const auto title = boundsOf(visibleLabel(screen, "Load management"));
+  const auto warning = boundsOf(visibleLabel(screen, ICON_WIFI_OFF));
+  const auto clock = boundsOf(visibleLabel(screen, "10:03"));
+  assert(title.x2 < warning.x1 && warning.x2 < clock.x1);
+
+  lang::set(Lang::De);
+}
+
+static lv_obj_t* findScrollable(lv_obj_t* obj) {
+  if (lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) && lv_obj_get_scroll_dir(obj) == LV_DIR_VER) return obj;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+    if (auto* match = findScrollable(lv_obj_get_child(obj, i))) return match;
+  }
+  return nullptr;
+}
+
+static int greenPixels() {
+  lv_obj_invalidate(lv_screen_active());
+  lv_refr_now(nullptr);
+  const uint16_t green = lv_color_to_u16(lv_color_hex(0x0FDE41));
+  int count = 0;
+  for (uint16_t pixel : framebuffer)
+    if (pixel == green) ++count;
+  return count;
+}
+
+static void testLoadManagementFreshness() {
+  UiView view;
+  view.wifiConnected = view.loadManagement = true;
+  view.stale = false;
+  view.pageCount = 2;
+  view.state.missing = true;
+  view.circuits.available = true;
+  view.circuits.count = view.circuits.total = 1;
+  auto& circuit = view.circuits.values[0];
+  strcpy(circuit.name, "Garage");
+  circuit.hasPower = circuit.hasMaxPower = true;
+  circuit.power = 5000;
+  circuit.maxPower = 10000;
+  ui::render(view);
+  touch(false, 300);
+  assert(greenPixels() > 100);
+  auto* viewport = findScrollable(lv_screen_active());
+  assert(viewport);
+  assert(!visibleLabel(lv_screen_active(), "Werte veraltet"));
+
+  view.stale = true;
+  strcpy(view.lastUpdate, "10:03");
+  ui::render(view);
+  lv_obj_update_layout(lv_screen_active());
+  auto* warning = visibleLabel(lv_screen_active(), "Werte veraltet · Stand 10:03");
+  assert(warning && boundsOf(warning).y2 < boundsOf(viewport).y1);
+  assert(boundsOf(viewport).y2 < 480 - 24);
+  assert(greenPixels() == 0);
+
+  view.stale = false;
+  view.wifiConnected = false;
+  view.lastUpdate[0] = '\0';
+  ui::render(view);
+  assert(visibleLabel(lv_screen_active(), "Werte veraltet"));
+  assert(greenPixels() == 0);
+
+  view.wifiConnected = true;
+  ui::render(view);
+  assert(!visibleLabel(lv_screen_active(), "Werte veraltet"));
+  assert(greenPixels() > 100);
+}
+
+static void testLoadManagementScroll() {
+  UiView view;
+  view.wifiConnected = view.state.valid = view.loadManagement = true;
+  view.stale = false;
+  view.pageCount = 2;
+  view.circuits.available = true;
+  view.circuits.count = view.circuits.total = circuit::MAX_CIRCUITS;
+  for (size_t i = 0; i < view.circuits.count; ++i) {
+    auto& state = view.circuits.values[i];
+    snprintf(state.name, sizeof(state.name), "Circuit %u", (unsigned)i);
+    state.hasPower = state.hasCurrent = state.hasMaxPower = state.hasMaxCurrent = true;
+    state.power = 1000;
+    state.maxPower = 11000;
+    state.current = 4;
+    state.maxCurrent = 16;
+  }
+  ui::render(view);
+  touch(false, 260);
+  auto* viewport = findScrollable(lv_screen_active());
+  assert(viewport && !lv_obj_has_flag(viewport, LV_OBJ_FLAG_HIDDEN));
+  lv_obj_update_layout(viewport);
+  assert(lv_obj_get_scroll_bottom(viewport) > 0);
+
+  point = {240, 370};
+  touch(true, 100);
+  for (int i = 0; i < 10; ++i) {
+    point.y -= 15;
+    touch(true, 20);
+  }
+  touch(false, 500);
+  const int scroll = lv_obj_get_scroll_y(viewport);
+  assert(scroll > 0);
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  assert(lv_obj_get_scroll_y(viewport) == scroll);
+
+  swipeDirection = 0;
+  point = {300, 240};
+  touch(true, 60);
+  point.x -= 105;
+  touch(true, 60);
+  touch(false, 100);
+  assert(swipeDirection == 1);
+
+  for (int attempt = 0; attempt < 4 && lv_obj_get_scroll_bottom(viewport) > 0; ++attempt) {
+    point = {240, 370};
+    touch(true, 100);
+    for (int i = 0; i < 10; ++i) {
+      point.y -= 15;
+      touch(true, 20);
+    }
+    touch(false, 500);
+  }
+  assert(lv_obj_get_scroll_bottom(viewport) <= 0);
+
+  view.circuits.count = view.circuits.total = 1;
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  touch(false, 300);
+  assert(lv_obj_get_scroll_y(viewport) == 0);
+
+  view.loadManagement = false;
+  ui::render(view);
+  assert(lv_obj_has_flag(viewport, LV_OBJ_FLAG_HIDDEN));
+
+  view.circuits.count = view.circuits.total = circuit::MAX_CIRCUITS;
+  view.loadManagement = true;
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  lv_obj_scroll_to_y(viewport, 100, LV_ANIM_OFF);
+  assert(lv_obj_get_scroll_y(viewport) > 0);
+  view.loadManagement = false;
+  ui::render(view);
+  view.loadManagement = true;
+  ui::render(view);
+  lv_obj_update_layout(viewport);
+  assert(lv_obj_get_scroll_y(viewport) == 0);
+  view.loadManagement = false;
+  ui::render(view);
 }
 
 static void tap(lv_obj_t* label) {
@@ -752,7 +953,7 @@ static void testSolarSwipeLayout() {
     auto* dots = findPageDots(screen);
     const auto row = boundsOf(dots);
     assert(abs(row.x1 + row.x2 - 479) <= 1);
-    assert(lv_obj_get_child_count(dots) == 8);
+    assert(lv_obj_get_child_count(dots) == MAX_DISPLAY_PAGES);
     for (int i = 0; i < order.count(); ++i) {
       auto* dot = lv_obj_get_child(dots, i);
       assert(!lv_obj_has_flag(dot, LV_OBJ_FLAG_HIDDEN));
@@ -778,8 +979,8 @@ static void testSolarSwipeLayout() {
     assert(swipeDirection == (expected == view.page ? 0 : direction));
     DisplayPage page;
     const auto before = order.at(view.page);
-    if (swipeDirection && order.swipe(before.loadpoint, before.solar, swipeDirection, page))
-      view.page = order.index(page.loadpoint, page.solar);
+    if (swipeDirection && order.swipe(before.loadpoint, before.solar, swipeDirection, page, before.overview, before.loadManagement))
+      view.page = order.index(page.loadpoint, page.solar, page.overview, page.loadManagement);
     assert(view.page == expected);
     render(expected);
   };
@@ -1070,8 +1271,14 @@ int main(int argc, char**) {
   lv_tick_set_cb(millis);
   static uint16_t buffer[480 * 24];
   lv_display_t* display = lv_display_create(480, 480);
+  lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
   lv_display_set_buffers(display, buffer, nullptr, sizeof(buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
-  lv_display_set_flush_cb(display, [](lv_display_t* d, const lv_area_t*, uint8_t*) { lv_display_flush_ready(d); });
+  lv_display_set_flush_cb(display, [](lv_display_t* d, const lv_area_t* area, uint8_t* pixels) {
+    const int width = lv_area_get_width(area);
+    for (int y = area->y1; y <= area->y2; ++y)
+      memcpy(framebuffer + y * 480 + area->x1, pixels + (y - area->y1) * width * 2, width * 2);
+    lv_display_flush_ready(d);
+  });
   lv_indev_t* input = lv_indev_create();
   lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
   lv_indev_set_read_cb(input, readTouch);
@@ -1092,6 +1299,10 @@ int main(int argc, char**) {
   testLoadpointOverview();
   testLoadpointOverviewPreview();
   testLoadpointLayout();
+  testLoadManagementBattery();
+  testLoadManagementEnglish();
+  testLoadManagementFreshness();
+  testLoadManagementScroll();
   testSolarSwipeLayout();
   testChargingSettings();
   testPhaseSelection();

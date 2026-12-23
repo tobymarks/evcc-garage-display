@@ -6,7 +6,7 @@
 // 0 folgt dem ersten Listen-Eintrag, 1…99 sind Ladepunktnummern.
 constexpr uint8_t START_SOLAR = 100;
 constexpr uint8_t SOLAR_LAST = MAX_LOADPOINTS;
-constexpr int MAX_DISPLAY_PAGES = MAX_LOADPOINTS + 2;
+constexpr int MAX_DISPLAY_PAGES = MAX_LOADPOINTS + 3;
 
 enum class SolarView : uint8_t { None, Primary, Secondary };
 
@@ -82,39 +82,51 @@ struct DisplayPage {
   int loadpoint;
   SolarView solar;
   bool overview;
+  bool loadManagement;
 };
 
-// Die zweite Solarseite steht direkt hinter der ersten; alle anderen Seiten behalten ihre Reihenfolge.
+// Die zweite Solarseite steht direkt hinter der ersten, Lastmanagement dahinter, die Übersicht am Ende.
 class PageOrder {
  public:
-  PageOrder(int loadpoints, int position, bool primary, bool secondary, bool overview = false)
+  PageOrder(int loadpoints, int position, bool primary, bool secondary, bool overview = false,
+            bool loadManagement = false)
       : loadpoints_(loadpoints), position_(position < loadpoints ? position : loadpoints),
-        solarCount_(primary ? 1 + secondary : 0), overview_(overview && loadpoints == 2) {}
+        solarCount_(primary ? 1 + secondary : 0), overview_(overview && loadpoints == 2),
+        loadManagement_(loadManagement) {}
 
   bool hasOverview() const { return overview_; }
-  int count() const { return loadpoints_ + solarCount_ + overview_; }
+  int count() const { return loadpoints_ + solarCount_ + loadManagement_ + overview_; }
   int solarPosition() const { return position_; }
   bool contains(SolarView view) const { return static_cast<int>(view) <= solarCount_; }
-  int index(int loadpoint, SolarView view, bool overview = false) const {
+  bool containsLoadManagement() const { return loadManagement_; }
+  int index(int loadpoint, SolarView view, bool overview = false, bool loadManagement = false) const {
     if (overview && overview_) return count() - 1;
+    if (loadManagement && loadManagement_) return loadManagementPosition();
     if (view != SolarView::None) return position_ + static_cast<int>(view) - 1;
-    return loadpoint + (loadpoint >= position_ ? solarCount_ : 0);
+    int index = loadpoint + (loadpoint >= position_ ? solarCount_ : 0);
+    if (loadManagement_ && index >= loadManagementPosition()) index++;
+    return index;
   }
-  bool swipe(int loadpoint, SolarView view, int delta, DisplayPage& next, bool overview = false) const {
-    if (!contains(view) || (overview && !overview_)) return false;
-    const int target = index(loadpoint, view, overview) + delta;
+  bool swipe(int loadpoint, SolarView view, int delta, DisplayPage& next, bool overview = false,
+             bool loadManagement = false) const {
+    if (!contains(view) || (overview && !overview_) || (loadManagement && !loadManagement_)) return false;
+    const int target = index(loadpoint, view, overview, loadManagement) + delta;
     if (target < 0 || target >= count()) return false;
     next = at(target);
     return true;
   }
   DisplayPage at(int index) const {
-    if (overview_ && index == count() - 1) return {0, SolarView::None, true};
-    if (index < position_) return {index, SolarView::None, false};
-    if (index < position_ + solarCount_) return {0, static_cast<SolarView>(index - position_ + 1), false};
-    return {index - solarCount_, SolarView::None, false};
+    if (overview_ && index == count() - 1) return {0, SolarView::None, true, false};
+    if (index < position_) return {index, SolarView::None, false, false};
+    if (index < position_ + solarCount_)
+      return {0, static_cast<SolarView>(index - position_ + 1), false, false};
+    if (loadManagement_ && index == loadManagementPosition()) return {0, SolarView::None, false, true};
+    const int afterManagement = loadManagement_ && index > loadManagementPosition() ? 1 : 0;
+    return {index - solarCount_ - afterManagement, SolarView::None, false, false};
   }
 
  private:
+  int loadManagementPosition() const { return solarCount_ ? position_ + solarCount_ : loadpoints_; }
   int loadpoints_, position_, solarCount_;
-  bool overview_;
+  bool overview_, loadManagement_;
 };

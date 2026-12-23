@@ -24,6 +24,7 @@
 #include <rom/rtc.h>
 #include <stdarg.h>
 #include <functional>
+#include <new>
 #include <lvgl.h>
 
 #include "backlight.h"
@@ -70,8 +71,10 @@ static EvccState states[MAX_LOADPOINTS];
 static uint8_t current = 0;  // angezeigter Ladepunkt (Position in den Einstellungen)
 static EvccVehicles vehicles;  // in evcc angelegte Fahrzeuge
 static EvccSolar solar;          // Stundenwerte und Anlagen für die Solarseite
+static circuit::List circuits;
 static SolarView solarShown = SolarView::None;
 static bool overviewShown = false;
+static bool loadManagementShown = false;
 // Ist die Solarseite die Startseite, kehrt das Display so lange nach der letzten Berührung zu ihr zurück
 static constexpr uint32_t SOLAR_RETURN_MS = 120000;
 // Angefragte Änderung (Modus, Boost, Fahrzeug), bis evcc sie bestätigt
@@ -208,6 +211,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   }
   const String vehicleSwitch = value("vehsw");
   if (!vehicleSwitch.isEmpty()) s.vehicleSwitch = vehicleSwitch.toInt() != 0;
+  const String loadManagement = value("loadmgmt");
+  if (!loadManagement.isEmpty()) s.loadManagement = loadManagement.toInt() != 0;
   const String solarPage = value("solar");
   if (!solarPage.isEmpty()) s.solarViews.enabled = solarPage.toInt() != 0;
   const String twoLoadpoints = value(overview::SETTINGS_KEY);
@@ -405,7 +410,8 @@ static void onModeSelected(ChargeMode mode) {
   const bool changingMode = pending(Command::Mode, current).active;
   const EvccState& state = states[current];
   if (mode == ChargeMode::Off &&
-      (solarShown != SolarView::None || changingMode || WiFi.status() != WL_CONNECTED || !state.valid || !state.updatedMs ||
+      (solarShown != SolarView::None || loadManagementShown || changingMode || WiFi.status() != WL_CONNECTED ||
+       !state.valid || !state.updatedMs ||
        millis() - state.updatedMs > STALE_AFTER_MS || state.mode == ChargeMode::None))
     return;
   const ChargeMode shown = changingMode ? modeTarget[current] : state.mode;
@@ -471,7 +477,8 @@ static void onCo2Selected(double before, int value) {
   if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   const EvccState& st = states[current];
-  if (previewActive() || overviewShown || solarShown != SolarView::None || !st.valid || !st.co2Limit.supported ||
+  if (previewActive() || overviewShown || loadManagementShown || solarShown != SolarView::None || !st.valid ||
+      !st.co2Limit.supported ||
       millis() - st.updatedMs > STALE_AFTER_MS || pending(Command::Mode, current).active ||
       pending(Command::Co2, current).active || st.co2Limit.value != before || before == value)
     return;
@@ -483,7 +490,8 @@ static void onPhasesSelected(uint8_t index, int before, int value) {
   if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   if (!settings::get().phaseSwitch || index != current || index >= evcc::count() || previewActive() ||
-      overviewShown || solarShown != SolarView::None || WiFi.status() != WL_CONNECTED || pending(Command::Mode, index).active || pending(Command::Phases, index).active)
+      overviewShown || loadManagementShown || solarShown != SolarView::None ||
+      WiFi.status() != WL_CONNECTED || pending(Command::Mode, index).active || pending(Command::Phases, index).active)
     return;
   const EvccState& st = states[index];
   if (!st.valid || !st.updatedMs || millis() - st.updatedMs > STALE_AFTER_MS ||
@@ -494,10 +502,13 @@ static void onPhasesSelected(uint8_t index, int before, int value) {
 }
 
 static void showLoadpoint(uint8_t index) {
-  if (index >= evcc::count() || (index == current && solarShown == SolarView::None && !overviewShown)) return;
+  if (index >= evcc::count() ||
+      (index == current && solarShown == SolarView::None && !overviewShown && !loadManagementShown))
+    return;
   current = index;
   solarShown = SolarView::None;
   overviewShown = false;
+  loadManagementShown = false;
   flashMsg = nullptr;  // Fehlermeldungen gehören zum vorher gezeigten Ladepunkt
   dirty = true;
 }
@@ -512,9 +523,11 @@ static void showStartPage() {
   for (uint8_t i = 0; i < s.loadpointCount; ++i)
     if (s.loadpoints[i] == s.solarViews.startPage) index = i;
   const SolarView solar = s.solarViews.homeSolarView();
-  if (!overviewShown && solarShown == solar && (solar != SolarView::None || current == index)) return;
+  if (!overviewShown && !loadManagementShown && solarShown == solar && (solar != SolarView::None || current == index))
+    return;
   overviewShown = false;
   solarShown = solar;
+  loadManagementShown = false;
   current = index;
   flashMsg = nullptr;
   dirty = true;
@@ -525,12 +538,22 @@ static PageOrder pageOrder(SolarView preview = SolarView::None, bool includeOver
   const SolarSettings& s = st.solarViews;
   return PageOrder(evcc::count(), s.position, s.enabled || preview != SolarView::None,
                    (s.enabled && s.secondEnabled) || preview == SolarView::Secondary,
-                   includeOverview && st.loadpointOverview && st.loadpointCount == overview::ROWS);
+                   includeOverview && st.loadpointOverview && st.loadpointCount == overview::ROWS,
+                   st.loadManagement);
 }
 
 static void showSolar(SolarView view) {
   solarShown = view;
   overviewShown = false;
+  loadManagementShown = false;
+  flashMsg = nullptr;
+  dirty = true;
+}
+
+static void showLoadManagement() {
+  solarShown = SolarView::None;
+  overviewShown = false;
+  loadManagementShown = true;
   flashMsg = nullptr;
   dirty = true;
 }
@@ -538,13 +561,15 @@ static void showSolar(SolarView view) {
 static void onSwipe(int delta) {
   lastActivity = millis();
   DisplayPage page;
-  if (!pageOrder().swipe(current, solarShown, delta, page, overviewShown)) return;
+  if (!pageOrder().swipe(current, solarShown, delta, page, overviewShown, loadManagementShown)) return;
   if (page.overview) {
     overviewShown = true;
+    loadManagementShown = false;
     solarShown = SolarView::None;
     flashMsg = nullptr;
     dirty = true;
-  } else if (page.solar != SolarView::None) showSolar(page.solar);
+  } else if (page.loadManagement) showLoadManagement();
+  else if (page.solar != SolarView::None) showSolar(page.solar);
   else showLoadpoint(page.loadpoint);
 }
 
@@ -698,20 +723,21 @@ static const char* checkPending(Command command, uint8_t i, bool reached, const 
 
 static void updateState() {
   static bool lastConnected[MAX_LOADPOINTS], lastCharging[MAX_LOADPOINTS], stateKnown[MAX_LOADPOINTS];
-  static bool lastWifi = false, lastStale = true;
+  static bool lastWifi = false, lastStale = true, lastCircuitStale = true;
   static uint8_t lastOverviewStale = 0;
   static char lastClock[6] = "";
 
-  if (evcc::latest(states, vehicles, solar)) dirty = true;
+  if (evcc::latest(states, vehicles, solar, circuits)) dirty = true;
   const PageOrder order = pageOrder();
-  if (overviewShown && !order.hasOverview()) showStartPage();
+  if ((overviewShown && !order.hasOverview()) || (loadManagementShown && !order.containsLoadManagement()))
+    showStartPage();
   if (!order.contains(solarShown)) {
     if (order.contains(SolarView::Primary)) showSolar(SolarView::Primary);
     else showStartPage();
   }
   // Bleibt der Bildschirm wegen einer Ladung an, gilt für die Solar-Startseite
   // ebenfalls der eingestellte Timeout (#53).
-  if (startsOnSolar() && solarShown == SolarView::None) {
+  if (startsOnSolar() && solarShown == SolarView::None && !loadManagementShown) {
     const uint32_t timeoutMs = settings::get().screenTimeoutMin * 60000UL;
     if (timeoutMs && millis() - lastActivity > max(timeoutMs, SOLAR_RETURN_MS)) showStartPage();
   }
@@ -796,7 +822,7 @@ static void updateState() {
     }
   }
   // Nicht wegspringen während der Bedienung, von der Solar-Startseite oder von der zweiten Solaransicht.
-  if (jumpTo >= 0 && !inUse && !overviewShown && solarShown != SolarView::Secondary &&
+  if (jumpTo >= 0 && !inUse && !overviewShown && !loadManagementShown && solarShown != SolarView::Secondary &&
       !(solarShown == SolarView::Primary && startsOnSolar())) showLoadpoint(jumpTo);
   if (flashMsg && (int32_t)(millis() - flashUntil) > 0) {
     flashMsg = nullptr;
@@ -807,6 +833,7 @@ static void updateState() {
   const bool wifi = WiFi.status() == WL_CONNECTED;
   const uint32_t nowMs = millis();
   const bool stale = state.updatedMs == 0 || nowMs - state.updatedMs > STALE_AFTER_MS;
+  const bool circuitStale = circuits.updatedMs == 0 || nowMs - circuits.updatedMs > STALE_AFTER_MS;
   if (overviewShown) {
     uint8_t mask = 0;
     for (int i = 0; i < overview::ROWS; ++i)
@@ -816,9 +843,10 @@ static void updateState() {
       dirty = true;
     }
   }
-  if (wifi != lastWifi || stale != lastStale) {
+  if (wifi != lastWifi || stale != lastStale || circuitStale != lastCircuitStale) {
     lastWifi = wifi;
     lastStale = stale;
+    lastCircuitStale = circuitStale;
     dirty = true;
   }
 
@@ -843,7 +871,9 @@ static void updateState() {
     dirty = false;
     const bool preview = previewSession.active(nowMs);
     const bool example = preview && !previewLive;  // Beispielzustand statt der echten Daten
-    UiView v;
+    // Nicht auf dem Stack: Mit den Stromkreisen ist der Zustand fast 2 KB groß, die Loop-Task hat nur 8 KB
+    static UiView v;
+    new (&v) UiView();
     strlcpy(v.clock, clock, sizeof(v.clock));
     if (preview::renderOverview(previewSession.overview(nowMs), v)) {
       ui::render(v);  // keine echten Ladepunkte oder Wischreihenfolge in dieser Vorschau
@@ -854,6 +884,9 @@ static void updateState() {
     v.stale = example ? previewStale : stale;
     const SolarView shown = preview ? (previewSolar ? previewSolarView : SolarView::None) : solarShown;
     v.solar = shown != SolarView::None;
+    v.loadManagement = !preview && loadManagementShown;
+    if (v.loadManagement) v.stale = circuitStale;
+    v.circuits = circuits;
     v.readOnly = preview;
     v.overview = !preview && overviewShown;
     if (v.overview) {
@@ -889,7 +922,7 @@ static void updateState() {
     v.loadpoint = current;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
     const PageOrder order = pageOrder(preview ? shown : SolarView::None, !preview);
-    v.page = order.index(current, shown, v.overview);
+    v.page = order.index(current, shown, v.overview, v.loadManagement);
     v.pageCount = order.count();
     v.flash = flashMsg;
     if (example && previewSolar) {
@@ -900,8 +933,9 @@ static void updateState() {
       localtime_r(&now, &t);
       v.hour = t.tm_hour;
     }
-    if (state.valid && timeValid()) {
-      const time_t at = time(nullptr) - (millis() - state.updatedMs) / 1000;
+    const uint32_t updated = v.loadManagement ? circuits.updatedMs : state.valid ? state.updatedMs : 0;
+    if (updated && timeValid()) {
+      const time_t at = time(nullptr) - (millis() - updated) / 1000;
       struct tm t;
       localtime_r(&at, &t);
       strftime(v.lastUpdate, sizeof(v.lastUpdate), "%H:%M", &t);
@@ -1144,6 +1178,9 @@ static String diagDevice() {
            heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   s += buf;
   snprintf(buf, sizeof(buf), "evcc-Task: Stack frei mindestens %lu Byte\n", (unsigned long)evcc::stackFree());
+  s += buf;
+  // /diag läuft in loop(), wo auch die Oberfläche gezeichnet wird
+  snprintf(buf, sizeof(buf), "Loop-Task: Stack frei mindestens %lu Byte\n", (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
   s += buf;
   // Hersteller und Größe des Flash-Bausteins: die Boards werden mit verschiedenen bestückt
   uint32_t flashId = 0, flashSize = 0;
@@ -1657,6 +1694,10 @@ static void handleSettings() {
               tr("Beim Wischen direkt nach der ersten Solarseite. Beide Seiten nutzen dieselbe PV-Nennleistung (kWp)."));
   h += String("<p><a class=\"plain\" href=\"/solar2\" id=\"tosolar2\">") + tr("Zweite Solarseite einrichten") + "</a></p>";
   h += "</fieldset>";
+
+  h += String("<h2>") + tr("Lastmanagement") + "</h2>";
+  h += toggle("loadmgmt", s.loadManagement, tr("Lastmanagement anzeigen"),
+              tr("Eigene Wischseite mit Strom, Leistung und Limits der Stromkreise aus evcc."));
 
   h += String("<h2>") + tr("Bildschirm") + "</h2>";
   h += field("startpage", tr("Startseite"),

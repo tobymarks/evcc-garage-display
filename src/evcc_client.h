@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include "circuit_capacity.h"
 #include "pv_scaling.h"
 
 #include "co2_limit.h"
@@ -129,9 +130,9 @@ using Diagnostics = EvccDiagnostics;
 void begin(bool (*allowTouchDispatch)(uint32_t session));
 uint8_t count();
 uint8_t loadpointNumber(uint8_t index);
-// Kopiert den neuesten Zustand aller Ladepunkte, die Fahrzeugliste und die Solardaten, sofern sich
-// seit dem letzten Aufruf etwas geändert hat; dann true.
-bool latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar);
+// Kopiert den neuesten Zustand aller Ladepunkte, die Fahrzeugliste, Solar- und Stromkreisdaten,
+// sofern sich seit dem letzten Aufruf etwas geändert hat; dann true.
+bool latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar, circuit::List& circuits);
 // Befehle laufen im Netzwerk-Task; je Art und Ladepunkt zählt nur der zuletzt angefragte.
 // Rückgabe: Nummer der Anfrage, zum Abgleich mit status().
 uint32_t requestMode(uint8_t index, ChargeMode mode, uint32_t session);
