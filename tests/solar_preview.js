@@ -40,6 +40,11 @@ assert.equal(evening.savedMiddle, 1, 'saving still preserves the selected foreca
 assert.match(preview({ ...base, hideRest: 0, v: { ...base.v, rest: 0.1 } }).tiles, /0\{\{@dec\}\}1 kWh/);
 assert.match(preview({ ...base, hideRest: 0, v: null }).tiles, /4\{\{@dec\}\}3 kWh/);
 assert.match(preview({ ...base, hideRest: 1, t: [9, 6, 9] }).tiles, /\{\{VERBRAUCH\}\}/);
+const priced = preview({ ...base, t: [9, 11, 9], has: { price: 1 }, v: { ...base.v, price: '-2,5 ct' } });
+assert.match(priced.tiles, /\{\{NETZPREIS\}\}<\/span><span class="w">-2,5 ct</, 'negative prices are real prices');
+assert.match(priced.slots, /name="r_t2" value="11" checked>/);
+const unpriced = preview({ ...base, has: { price: 0 }, v: { ...base.v, price: '' } });
+assert.match(unpriced.slots, /name="r_t2" value="11" disabled>/, 'no current price: not selectable');
 const second = preview({ ...base, second: 1, saved: 1, big: 2, page: 7, pages: 8 });
 assert.deepEqual(preview({ ...base, saved: 1 }).urls, ['/solar']);
 assert.deepEqual(second.urls, ['/solar2'], 'saving must keep later posts on the second editor');

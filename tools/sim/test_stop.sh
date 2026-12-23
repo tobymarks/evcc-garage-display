@@ -25,3 +25,4 @@ for test in stop solar_spacing deco; do
     "${fonts[@]}" "$BUILD/lvgl/lib/liblvgl.a" -o "$BUILD/test-$test"
   "$BUILD/test-$test"
 done
+"$BUILD/test-stop" en

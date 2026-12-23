@@ -15,6 +15,12 @@
 #include <esp_ota_ops.h>
 #include <esp_rom_crc.h>
 #include <esp_rom_sys.h>
+#include <esp_random.h>
+#include <mbedtls/sha256.h>
+#include <nvs.h>
+#include <esp_sntp.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
 #include <rom/rtc.h>
 #include <stdarg.h>
 #include <functional>
@@ -28,10 +34,12 @@
 #include "fw_version.h"
 #include "icons.h"
 #include "lang.h"
+#include "network_diagnostics.h"
 #include "preview.h"
 #include "season.h"
 #include "settings.h"
 #include "sun.h"
+#include "touch_pin.h"
 #include "ui.h"
 #include "updater.h"
 
@@ -50,6 +58,9 @@ static WiFiManagerParameter* pName;
 static WebServer web(8080);  // Port 80 gehört dem Einstellungsportal
 
 static bool portalActive = false;
+static touchpin::Gate* touchLock;
+static portMUX_TYPE touchLeaseMux = portMUX_INITIALIZER_UNLOCKED;
+static touchpin::Lease touchLease{};
 static bool otaStarted = false;
 static bool timeStarted = false;
 static bool webStarted = false;
@@ -61,6 +72,7 @@ static EvccVehicles vehicles;  // in evcc angelegte Fahrzeuge
 static EvccSolar solar;          // Stundenwerte und Anlagen für die Solarseite
 static circuit::List circuits;
 static SolarView solarShown = SolarView::None;
+static bool overviewShown = false;
 static bool loadManagementShown = false;
 // Ist die Solarseite die Startseite, kehrt das Display so lange nach der letzten Berührung zu ihr zurück
 static constexpr uint32_t SOLAR_RETURN_MS = 120000;
@@ -77,8 +89,10 @@ static char vehicleTargetName[MAX_LOADPOINTS][VEHICLE_NAME_LEN];
 static char vehicleTargetTitle[MAX_LOADPOINTS][32];
 static float limitTarget[MAX_LOADPOINTS];
 static int co2Target[MAX_LOADPOINTS];
+static int phaseTarget[MAX_LOADPOINTS];
 static bool limitTargetEnergy[MAX_LOADPOINTS];  // Limit in kWh statt in Prozent
 static uint32_t vehicleSendAt[MAX_LOADPOINTS];  // erst abschicken, wenn nicht weitergetippt wird
+static uint32_t vehicleTouchSession[MAX_LOADPOINTS];
 static const char* flashMsg = nullptr;
 static uint32_t flashUntil = 0;
 static bool dirty = true;
@@ -97,7 +111,7 @@ static int previewDark = -1;  // -1 = Einstellung verwenden
 static int previewDeco = -1;  // saisonale Deko: -1 = Einstellung und Datum, 0 = aus, 1 = an
 static bool previewFly = false;  // ladender Beispielzustand: wie beim Ladebeginn den Rentierschlitten zeigen
 static bool previewAsk = false;  // ?ask=1: beim nächsten Zeichnen den Weihnachtsgruß zeigen
-static uint32_t previewUntil = 0;
+static preview::Session previewSession;
 static bool previewLimit = false;  // Ladelimit in der Vorschau zeigen, auch wenn es ausgeschaltet ist
 static bool previewBoost = false;  // Boost-Knopf in der Vorschau zeigen, auch wenn er ausgeschaltet ist
 static bool previewSolar = false;  // Vorschau der Solarseite …
@@ -168,6 +182,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   }
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
   s.autoUpdate = value("autoupd").toInt() != 0;
+  const String chargeAwake = value("chargeawake");
+  if (!chargeAwake.isEmpty()) s.keepScreenOnWhileCharging = chargeAwake.toInt() != 0;
   // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
   const String boost = value("boost");
   if (!boost.isEmpty()) s.boostButton = boost.toInt() != 0;
@@ -183,6 +199,10 @@ static bool applySettings(std::function<String(const char*)> value) {
   }
   const String chargeLimit = value("limit");
   if (!chargeLimit.isEmpty()) s.chargeLimit = chargeLimit.toInt() != 0;
+  const String touchPinSetup = value("pinsetup");
+  if (!touchPinSetup.isEmpty()) s.touchPinSetup = touchPinSetup.toInt() != 0;
+  const String phaseSwitch = value("phases");
+  if (!phaseSwitch.isEmpty()) s.phaseSwitch = phaseSwitch.toInt() != 0;
   for (int i = 0; i < 3; i++) {
     const String tile = value(LP_TILE_KEYS[i]);
     if (tile.length() == 1 && tile[0] >= '0' && tile[0] < '0' + LP_TILE_COUNT)
@@ -194,6 +214,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!loadManagement.isEmpty()) s.loadManagement = loadManagement.toInt() != 0;
   const String solarPage = value("solar");
   if (!solarPage.isEmpty()) s.solarViews.enabled = solarPage.toInt() != 0;
+  const String twoLoadpoints = value(overview::SETTINGS_KEY);
+  if (!twoLoadpoints.isEmpty()) s.loadpointOverview = twoLoadpoints.toInt() != 0;
   const String secondSolarPage = value("solar2");
   if (!secondSolarPage.isEmpty()) s.solarViews.secondEnabled = secondSolarPage.toInt() != 0;
   const String startPage = value("startpage"), solarPosition = value("solarpos");
@@ -230,7 +252,68 @@ static bool applySettings(std::function<String(const char*)> value) {
          s.language != oldLanguage || s.hostname != oldHostname;
 }
 
+// Eigener Speicherort: weder /settings noch das WLAN-Portal können die PIN ändern.
+static constexpr char PIN_NAMESPACE[] = "touchpin";
+static constexpr char PIN_KEY[] = "verifier1";
+
+static bool saveTouchPin(void*, const touchpin::Record* record) {
+  if (portalActive || wm.getConfigPortalActive()) return false;
+  nvs_handle_t nvs;
+  if (nvs_open(PIN_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) return false;
+  const esp_err_t changed = record ? nvs_set_blob(nvs, PIN_KEY, record, sizeof(*record)) : nvs_erase_key(nvs, PIN_KEY);
+  const bool committed = changed == ESP_OK && nvs_commit(nvs) == ESP_OK;
+  nvs_close(nvs);
+  return committed;
+}
+
+static touchpin::Stored readTouchPin(touchpin::Record& record) {
+  nvs_handle_t nvs;
+  const esp_err_t opened = nvs_open(PIN_NAMESPACE, NVS_READONLY, &nvs);
+  if (opened == ESP_ERR_NVS_NOT_FOUND) return touchpin::Stored::Absent;
+  if (opened != ESP_OK) return touchpin::Stored::Fault;
+  size_t size = sizeof(record);
+  const esp_err_t read = nvs_get_blob(nvs, PIN_KEY, &record, &size);
+  nvs_close(nvs);
+  if (read == ESP_ERR_NVS_NOT_FOUND) return touchpin::Stored::Absent;
+  return read == ESP_OK && size == sizeof(record) ? touchpin::Stored::Present : touchpin::Stored::Fault;
+}
+
+static bool digestTouchPin(const uint8_t* salt, const char* pin, size_t length, uint8_t* out) {
+  constexpr size_t SaltSize = sizeof(touchpin::Record::salt);
+  uint8_t data[SaltSize + touchpin::MaxLength];
+  memcpy(data, salt, SaltSize);
+  memcpy(data + SaltSize, pin, length);
+  const bool ok = mbedtls_sha256(data, SaltSize + length, out, 0) == 0;
+  touchpin::wipe(data, sizeof(data));
+  return ok;
+}
+
+static void publishTouchLease(touchpin::Lease lease) {
+  portENTER_CRITICAL(&touchLeaseMux);
+  touchLease = lease;
+  portEXIT_CRITICAL(&touchLeaseMux);
+}
+
+static bool allowTouchDispatch(uint32_t session) {
+  portENTER_CRITICAL(&touchLeaseMux);
+  const bool allowed = touchLease.permits(session, millis());
+  portEXIT_CRITICAL(&touchLeaseMux);
+  return allowed;
+}
+
+static void initTouchPin() {
+  touchpin::Record record{};
+  const auto state = readTouchPin(record);
+  static touchpin::Gate gate({nullptr, saveTouchPin,
+                            [](uint8_t* out, size_t size) { esp_fill_random(out, size); }, digestTouchPin}, state, record);
+  touchLock = &gate;
+  touchLock->observe(publishTouchLease);
+  ui::setTouchPin(touchLock);
+  display::onNewTouch([](uint32_t now) { touchLock->notePress(now); });
+}
+
 static void saveParams() {
+  if (!touchLock->allowsPortal()) return;
   // Wer am Display das Portal öffnet, steht davor: so lässt sich ein vergessenes Passwort löschen
   settings::get().password = "";
   updater::confirm();  // wer das Portal bedient, hat ein laufendes Display vor sich
@@ -266,7 +349,7 @@ static void setupPortal() {
   pLon = new WiFiManagerParameter("lon", tr("Längengrad (für Tag/Nacht)"), lon, 11);
   pRotate = new WiFiManagerParameter("rot", tr("Drehung: 0–3 (je 90° im Uhrzeigersinn)"), rot, 1);
   pTheme = new WiFiManagerParameter("theme", tr("Design: 0 = automatisch (Sonnenstand), 1 = immer hell, 2 = immer dunkel"), theme, 1);
-  pTimeout = new WiFiManagerParameter("timeout", tr("Bildschirm aus nach Minuten ohne Ladung und Bedienung (0 = immer an)"), timeout, 3);
+  pTimeout = new WiFiManagerParameter("timeout", tr("Bildschirm-Timeout in Minuten (0 = immer an)"), timeout, 3);
   pAutoUpdate = new WiFiManagerParameter("autoupd", tr("Automatische Updates: 1 = an, 0 = aus"), autoUpdate, 1);
   pName = new WiFiManagerParameter(
       "name", tr("Name im Heimnetz (a–z, 0–9, -). Bei mehreren Displays je einen eigenen, z. B. evcc-kueche"),
@@ -295,14 +378,15 @@ static void showPortalMessage() {
 }
 
 static void openSettings() {
-  if (portalActive) return;
+  if (portalActive || !touchLock->allowsPortal()) return;
+  wm.setEnableConfigPortal(true);
   wm.startConfigPortal(PORTAL_AP_NAME);
   portalActive = true;
   showPortalMessage();
 }
 
 static void closeSettings() {
-  if (!portalActive || WiFi.status() != WL_CONNECTED) return;  // ohne WLAN bleibt das Portal offen
+  if (!touchLock->allowsPortal() || !portalActive || WiFi.status() != WL_CONNECTED) return;
   wm.stopConfigPortal();
 }
 
@@ -319,8 +403,9 @@ static void startPending(Command command, uint8_t index, uint32_t id) {
 }
 
 static void onModeSelected(ChargeMode mode) {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
-  if (previewActive()) return;  // die Vorschau zeigt nicht den echten Ladepunkt
+  if (previewActive() || overviewShown) return;
   const bool changingMode = pending(Command::Mode, current).active;
   const EvccState& state = states[current];
   if (mode == ChargeMode::Off &&
@@ -331,24 +416,26 @@ static void onModeSelected(ChargeMode mode) {
   const ChargeMode shown = changingMode ? modeTarget[current] : state.mode;
   if (mode == shown) return;
   modeTarget[current] = mode;
-  startPending(Command::Mode, current, evcc::requestMode(current, mode));
+  startPending(Command::Mode, current, evcc::requestMode(current, mode, touchLock->generation()));
 }
 
 // Antippen der Akku-Anzeige: Battery Boost umschalten
 static void onBoostTapped() {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
-  if (previewActive()) return;
+  if (previewActive() || overviewShown) return;
   const bool shown = pending(Command::Boost, current).active ? boostTarget[current] : states[current].batteryBoost;
   boostTarget[current] = !shown;
-  startPending(Command::Boost, current, evcc::requestBoost(current, !shown));
+  startPending(Command::Boost, current, evcc::requestBoost(current, !shown, touchLock->generation()));
 }
 
 // Antippen der Fahrzeugzeile: durch die in evcc angelegten Fahrzeuge und "Gastfahrzeug" wechseln.
 // Abgeschickt wird erst, wenn nicht weitergetippt wird – sonst bekäme der Ladepunkt beim
 // Durchtippen kurz jedes Fahrzeug dazwischen zugewiesen.
 static void onVehicleTapped() {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
-  if (previewActive()) return;
+  if (previewActive() || overviewShown) return;
   const EvccState& st = states[current];
   if (!settings::get().vehicleSwitch || !st.valid || !st.connected || st.heating) return;
   const bool wasPending = pending(Command::Vehicle, current).active;
@@ -370,34 +457,56 @@ static void onVehicleTapped() {
   strlcpy(vehicleTargetTitle[current], targetTitle, sizeof(vehicleTargetTitle[0]));
   startPending(Command::Vehicle, current, 0);
   vehicleSendAt[current] = millis() + VEHICLE_TAP_DELAY_MS;
+  vehicleTouchSession[current] = touchLock->generation();
 }
 
 // Ladelimit in der Auswahl gewählt
 static void onLimitSelected(bool energy, float value) {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
-  if (previewActive()) return;
+  if (previewActive() || overviewShown) return;
   const EvccState& st = states[current];
   if (!settings::get().chargeLimit || !st.valid || !st.connected || st.heating) return;
   limitTarget[current] = value;
   limitTargetEnergy[current] = energy;
-  startPending(Command::Limit, current, evcc::requestLimit(current, energy, value));
+  startPending(Command::Limit, current, evcc::requestLimit(current, energy, value, touchLock->generation()));
 }
 
 static void onCo2Selected(double before, int value) {
+  if (!touchLock->allows(millis())) return;
   lastActivity = millis();
   const EvccState& st = states[current];
-  if (previewActive() || solarShown != SolarView::None || loadManagementShown || !st.valid || !st.co2Limit.supported ||
+  if (previewActive() || overviewShown || loadManagementShown || solarShown != SolarView::None || !st.valid ||
+      !st.co2Limit.supported ||
       millis() - st.updatedMs > STALE_AFTER_MS || pending(Command::Mode, current).active ||
       pending(Command::Co2, current).active || st.co2Limit.value != before || before == value)
     return;
   co2Target[current] = value;
-  startPending(Command::Co2, current, evcc::requestCo2(current, before, value));
+  startPending(Command::Co2, current, evcc::requestCo2(current, before, value, touchLock->generation()));
+}
+
+static void onPhasesSelected(uint8_t index, int before, int value) {
+  if (!touchLock->allows(millis())) return;
+  lastActivity = millis();
+  if (!settings::get().phaseSwitch || index != current || index >= evcc::count() || previewActive() ||
+      overviewShown || loadManagementShown || solarShown != SolarView::None ||
+      WiFi.status() != WL_CONNECTED || pending(Command::Mode, index).active || pending(Command::Phases, index).active)
+    return;
+  const EvccState& st = states[index];
+  if (!st.valid || !st.updatedMs || millis() - st.updatedMs > STALE_AFTER_MS ||
+      !phases::canChange(st.phaseSelection, before, value))
+    return;
+  phaseTarget[index] = value;
+  startPending(Command::Phases, index, evcc::requestPhases(index, before, value, touchLock->generation()));
 }
 
 static void showLoadpoint(uint8_t index) {
-  if (index >= evcc::count() || (index == current && solarShown == SolarView::None && !loadManagementShown)) return;
+  if (index >= evcc::count() ||
+      (index == current && solarShown == SolarView::None && !overviewShown && !loadManagementShown))
+    return;
   current = index;
   solarShown = SolarView::None;
+  overviewShown = false;
   loadManagementShown = false;
   flashMsg = nullptr;  // Fehlermeldungen gehören zum vorher gezeigten Ladepunkt
   dirty = true;
@@ -413,7 +522,9 @@ static void showStartPage() {
   for (uint8_t i = 0; i < s.loadpointCount; ++i)
     if (s.loadpoints[i] == s.solarViews.startPage) index = i;
   const SolarView solar = s.solarViews.homeSolarView();
-  if (solarShown == solar && !loadManagementShown && (solar != SolarView::None || current == index)) return;
+  if (!overviewShown && !loadManagementShown && solarShown == solar && (solar != SolarView::None || current == index))
+    return;
+  overviewShown = false;
   solarShown = solar;
   loadManagementShown = false;
   current = index;
@@ -421,15 +532,18 @@ static void showStartPage() {
   dirty = true;
 }
 
-static PageOrder pageOrder(SolarView preview = SolarView::None) {
-  const SolarSettings& s = settings::get().solarViews;
+static PageOrder pageOrder(SolarView preview = SolarView::None, bool includeOverview = true) {
+  const Settings& st = settings::get();
+  const SolarSettings& s = st.solarViews;
   return PageOrder(evcc::count(), s.position, s.enabled || preview != SolarView::None,
                    (s.enabled && s.secondEnabled) || preview == SolarView::Secondary,
-                   settings::get().loadManagement);
+                   includeOverview && st.loadpointOverview && st.loadpointCount == overview::ROWS,
+                   st.loadManagement);
 }
 
 static void showSolar(SolarView view) {
   solarShown = view;
+  overviewShown = false;
   loadManagementShown = false;
   flashMsg = nullptr;
   dirty = true;
@@ -437,6 +551,7 @@ static void showSolar(SolarView view) {
 
 static void showLoadManagement() {
   solarShown = SolarView::None;
+  overviewShown = false;
   loadManagementShown = true;
   flashMsg = nullptr;
   dirty = true;
@@ -445,8 +560,14 @@ static void showLoadManagement() {
 static void onSwipe(int delta) {
   lastActivity = millis();
   DisplayPage page;
-  if (!pageOrder().swipe(current, solarShown, loadManagementShown, delta, page)) return;
-  if (page.loadManagement) showLoadManagement();
+  if (!pageOrder().swipe(current, solarShown, delta, page, overviewShown, loadManagementShown)) return;
+  if (page.overview) {
+    overviewShown = true;
+    loadManagementShown = false;
+    solarShown = SolarView::None;
+    flashMsg = nullptr;
+    dirty = true;
+  } else if (page.loadManagement) showLoadManagement();
   else if (page.solar != SolarView::None) showSolar(page.solar);
   else showLoadpoint(page.loadpoint);
 }
@@ -476,10 +597,10 @@ static void flash(const char* msg) {
 
 static bool timeValid(time_t now) { return now > 1700000000; }
 
-static bool previewActive() { return previewUntil && (int32_t)(previewUntil - millis()) > 0; }
+static bool previewActive() { return previewSession.active(millis()); }
 
 static void endPreview() {
-  previewUntil = 0;
+  previewSession.end();
   dirty = true;
   if (decoAskPreview) ui::closeDecoAsk();
   decoAskPreview = false;
@@ -538,6 +659,7 @@ static void askDecoIfDue(bool screenOn, uint32_t now, uint32_t touched) {
 }
 
 static void onDecoAnswer(bool keep) {
+  if (!touchLock->allows(millis())) return;
   if (decoAskPreview) {  // nur zum Ansehen: nichts speichern
     decoAskPreview = false;
     if (!keep) previewDeco = 0;
@@ -582,7 +704,10 @@ static const char* checkPending(Command command, uint8_t i, bool reached, const 
       return failed;
     }
     // Bestätigt erst ein Zustand, dessen Abfrage nach dem Befehl begonnen hat
-    if (states[i].valid && (int32_t)(states[i].polledMs - done.doneMs) >= 0 && reached) {
+    const uint32_t polled = states[i].polledMs;
+    const bool fresh = command == Command::Phases ? phases::afterPost(polled, done.doneMs)
+                                                   : (int32_t)(polled - done.doneMs) >= 0;
+    if (states[i].valid && fresh && reached) {
       p.active = false;
       dirty = true;
       return nullptr;
@@ -598,11 +723,14 @@ static const char* checkPending(Command command, uint8_t i, bool reached, const 
 static void updateState() {
   static bool lastConnected[MAX_LOADPOINTS], lastCharging[MAX_LOADPOINTS], stateKnown[MAX_LOADPOINTS];
   static bool lastWifi = false, lastStale = true, lastCircuitStale = true;
+  static uint8_t lastOverviewStale = 0;
   static char lastClock[6] = "";
 
   if (evcc::latest(states, vehicles, solar, circuits)) dirty = true;
   const PageOrder order = pageOrder();
-  if (!order.contains(solarShown) || (loadManagementShown && !order.containsLoadManagement())) {
+  if ((overviewShown && !order.hasOverview()) || (loadManagementShown && !order.containsLoadManagement()))
+    showStartPage();
+  if (!order.contains(solarShown)) {
     if (order.contains(SolarView::Primary)) showSolar(SolarView::Primary);
     else showStartPage();
   }
@@ -625,11 +753,12 @@ static void updateState() {
       veh.active = false;  // abgesteckt: der Wechsel hat sich erledigt
       dirty = true;
     } else if (veh.active && !veh.id && (int32_t)(millis() - vehicleSendAt[i]) >= 0) {
-      if (!strcmp(st.vehicleName, vehicleTargetName[i])) {
-        veh.active = false;  // einmal im Kreis getippt – nichts zu tun
+      if (!touchLock->permits(vehicleTouchSession[i], millis()) ||
+          !strcmp(st.vehicleName, vehicleTargetName[i])) {
+        veh.active = false;  // Sitzung beendet oder einmal im Kreis getippt
         dirty = true;
       } else {
-        veh.id = evcc::requestVehicle(i, vehicleTargetName[i]);
+        veh.id = evcc::requestVehicle(i, vehicleTargetName[i], vehicleTouchSession[i]);
         veh.since = millis();
       }
     }
@@ -658,6 +787,9 @@ static void updateState() {
       error = e;
     if ((e = checkPending(Command::Co2, i, co2::confirmed(st.co2Limit, co2Target[i]),
                           TR_KEY("CO2-Grenze nicht bestätigt"), TR_KEY("CO2-Grenze nicht bestätigt"))))
+      error = e;
+    if ((e = checkPending(Command::Phases, i, phases::matches(st.phaseSelection, phaseTarget[i]),
+                          TR_KEY("Phasenwahl nicht bestätigt"), TR_KEY("Phasenwahl nicht bestätigt"))))
       error = e;
     if (error) {
       if (i == current) flash(error);
@@ -689,7 +821,7 @@ static void updateState() {
     }
   }
   // Nicht wegspringen während der Bedienung, von der Solar-Startseite oder von der zweiten Solaransicht.
-  if (jumpTo >= 0 && !inUse && !loadManagementShown && solarShown != SolarView::Secondary &&
+  if (jumpTo >= 0 && !inUse && !overviewShown && !loadManagementShown && solarShown != SolarView::Secondary &&
       !(solarShown == SolarView::Primary && startsOnSolar())) showLoadpoint(jumpTo);
   if (flashMsg && (int32_t)(millis() - flashUntil) > 0) {
     flashMsg = nullptr;
@@ -698,8 +830,18 @@ static void updateState() {
 
   const EvccState& state = states[current];
   const bool wifi = WiFi.status() == WL_CONNECTED;
-  const bool stale = state.updatedMs == 0 || millis() - state.updatedMs > STALE_AFTER_MS;
-  const bool circuitStale = circuits.updatedMs == 0 || millis() - circuits.updatedMs > STALE_AFTER_MS;
+  const uint32_t nowMs = millis();
+  const bool stale = state.updatedMs == 0 || nowMs - state.updatedMs > STALE_AFTER_MS;
+  const bool circuitStale = circuits.updatedMs == 0 || nowMs - circuits.updatedMs > STALE_AFTER_MS;
+  if (overviewShown) {
+    uint8_t mask = 0;
+    for (int i = 0; i < overview::ROWS; ++i)
+      if (overview::stale(states[i], wifi, nowMs)) mask |= 1U << i;
+    if (mask != lastOverviewStale) {
+      lastOverviewStale = mask;
+      dirty = true;
+    }
+  }
   if (wifi != lastWifi || stale != lastStale || circuitStale != lastCircuitStale) {
     lastWifi = wifi;
     lastStale = stale;
@@ -722,13 +864,18 @@ static void updateState() {
     dirty = true;
   }
 
-  if (previewUntil && !previewActive()) endPreview();
+  if (previewSession.expired(nowMs)) endPreview();
 
   if (dirty) {
     dirty = false;
-    const bool preview = previewActive();
+    const bool preview = previewSession.active(nowMs);
     const bool example = preview && !previewLive;  // Beispielzustand statt der echten Daten
     UiView v;
+    strlcpy(v.clock, clock, sizeof(v.clock));
+    if (preview::renderOverview(previewSession.overview(nowMs), v)) {
+      ui::render(v);  // keine echten Ladepunkte oder Wischreihenfolge in dieser Vorschau
+      return;
+    }
     v.state = example ? previewState : state;
     v.wifiConnected = example || wifi;
     v.stale = example ? previewStale : stale;
@@ -738,6 +885,11 @@ static void updateState() {
     if (v.loadManagement) v.stale = circuitStale;
     v.circuits = circuits;
     v.readOnly = preview;
+    v.overview = !preview && overviewShown;
+    if (v.overview) {
+      for (int i = 0; i < overview::ROWS; ++i)
+        v.overviewRows[i] = overview::row(states[i], evcc::loadpointNumber(i), wifi, nowMs);
+    }
     v.solarData = example && previewSolar ? previewSolarData : solar;
     {
       const Settings& st = settings::get();
@@ -761,12 +913,15 @@ static void updateState() {
     v.pendingLimit = !preview && pending(Command::Limit, current).active ? limitTarget[current] : -1;
     v.co2Button = !preview;
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
+    v.phasesButton = !preview && settings::get().phaseSwitch;
+    v.pinSetup = !preview && settings::get().touchPinSetup;
+    v.pendingPhases = !preview && pending(Command::Phases, current).active;
+    v.loadpoint = current;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
-    const PageOrder order = pageOrder(preview ? shown : SolarView::None);
-    v.page = order.index(current, shown, v.loadManagement);
+    const PageOrder order = pageOrder(preview ? shown : SolarView::None, !preview);
+    v.page = order.index(current, shown, v.overview, v.loadManagement);
     v.pageCount = order.count();
     v.flash = flashMsg;
-    strlcpy(v.clock, clock, sizeof(v.clock));
     if (example && previewSolar) {
       v.hour = previewHour;
     } else if (timeValid()) {
@@ -784,7 +939,7 @@ static void updateState() {
     }
     ui::render(v);
     // Ladebeginn am gezeigten Ladepunkt; in der Vorschau beim Wechsel in einen ladenden Beispielzustand
-    if (example ? previewFly : chargeStart == current && !v.solar) ui::chargeStarted();
+    if (example ? previewFly : chargeStart == current && !v.solar && !v.overview) ui::chargeStarted();
     previewFly = false;
     if (preview && previewAsk) {
       ui::closeDecoAsk();
@@ -808,9 +963,11 @@ static void updateBacklight() {
   const time_t wallTime = s.screenWindow.enabled && timeStarted ? time(nullptr) : 0;
   const auto mode = s.screenWindow.modeAt(wallTime, timeValid(wallTime));
   // Nur echte Berührung und /wake zählen im Zeitplan. Ohne ihn bleibt das Portal sichtbar.
-  const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, anyCharging(), deliberateWake) ||
+  const bool keepOn = screenPower.keepOn(mode, now, lastActivity, s.screenTimeoutMin, anyCharging(), deliberateWake,
+                                         s.keepScreenOnWhileCharging) ||
                       (mode == screen::Mode::Legacy && portalActive);
   display::setSleeping(!keepOn);
+  if (!keepOn) touchLock->lock();
 
   const int target = backlightBrightness.target(keepOn, s.brightnessPct);
   if (brightness != target) {
@@ -833,26 +990,28 @@ static void updateBacklight() {
 static void handlePreview() {
   EvccState p;
   const String name = web.arg("s");
+  const auto overviewScene = preview::overviewScene(name.c_str());
+  const bool overviewPreview = overviewScene != preview::OverviewScene::None;
   // Solarseite: Beispielzustände "pv…" oder mit ?s=pvlive die echten Daten – auch wenn sie ausgeschaltet ist
   previewLive = name == "pvlive";
-  previewSolar = previewLive || preview::solarScene(name.c_str(), p, previewSolarData, previewHour);
+  previewSolar = previewLive || (!overviewPreview && preview::solarScene(name.c_str(), p, previewSolarData, previewHour));
   previewSolarView = web.arg("view") == "2" ? SolarView::Secondary : SolarView::Primary;
   if (previewSolar) previewStale = false;
-  if (!previewSolar && !preview::scene(name.c_str(), p, previewStale)) {
+  if (!overviewPreview && !previewSolar && !preview::scene(name.c_str(), p, previewStale)) {
     endPreview();
     web.send(200, "text/plain",
              String("Vorschau beendet. Zustaende: ?s=") + preview::NAMES + "|pvlive [&dark=0|1] [&deco=0|1] [&ask=1]\n");
     return;
   }
   p.updatedMs = millis();
-  if (states[current].valid) strlcpy(p.title, states[current].title, sizeof(p.title));
+  if (!overviewPreview && states[current].valid) strlcpy(p.title, states[current].title, sizeof(p.title));
   if (web.hasArg("title")) strlcpy(p.title, web.arg("title").c_str(), sizeof(p.title));  // z. B. lange Namen prüfen
 
   previewState = p;
   previewBoost = !strncmp(web.arg("s").c_str(), "boost", 5);
   previewLimit = web.arg("s") == "limitsoc" || web.arg("s") == "limitkwh";
   previewDark = web.hasArg("dark") ? web.arg("dark").toInt() != 0 : -1;
-  previewAsk = web.hasArg("ask") && web.arg("ask").toInt() != 0;  // Weihnachtsgruß, zeigt dazu die Deko
+  previewAsk = !overviewPreview && web.hasArg("ask") && web.arg("ask").toInt() != 0;  // Weihnachtsgruß, zeigt dazu die Deko
   previewDeco = web.hasArg("deco") ? web.arg("deco").toInt() != 0 : previewAsk ? 1 : -1;
   previewFly = !previewSolar && p.connected && p.charging;
   for (int8_t& c : previewSolarCfg) c = -1;
@@ -873,14 +1032,17 @@ static void handlePreview() {
     previewSolarCfg[0] = on ? SOLAR_BIG_SURPLUS : SOLAR_BIG_PV;
     previewSolarCfg[1] = on ? SOLAR_MID_FLOW : SOLAR_MID_PLANTS;
   }
-  previewUntil = millis() + PREVIEW_DURATION_MS;
+  previewSession.begin(millis(), overviewScene);
   lastActivity = millis();
   dirty = true;
   web.send(200, "text/plain", "Vorschau aktiv fuer 60 s\n");
 }
 
-static volatile uint32_t wifiDisconnects = 0;
-static volatile uint8_t lastDisconnectReason = 0;
+static NetworkDiagnostics networkDiagnostics;
+// WLAN und SNTP melden aus verschiedenen Tasks. Nur Zähler und Zeiten unter der Sperre kopieren.
+static portMUX_TYPE networkDiagnosticsMux = portMUX_INITIALIZER_UNLOCKED;
+
+static uint64_t bootUptimeMs() { return esp_timer_get_time() / 1000; }
 
 // Neustart als vollständiger System-Reset. ESP.restart() setzt nur die CPU zurück; Display-Ausgabe und
 // PSRAM laufen dabei weiter, und der folgende Start blieb auf diesem Board öfter hängen, bis der
@@ -962,16 +1124,40 @@ static void recordBoot() {
 // Gerät, Firmware-Plätze, letzte Starts und der letzte Absturz
 static String diagDevice() {
   const esp_reset_reason_t reason = esp_reset_reason();
+  portENTER_CRITICAL(&networkDiagnosticsMux);
+  const auto network = networkDiagnostics.snapshot();
+  const uint64_t uptimeMs = bootUptimeMs();
+  portEXIT_CRITICAL(&networkDiagnosticsMux);
   char buf[160];
   String s;
-  snprintf(buf, sizeof(buf), "Firmware %s\nLaufzeit %lu s\nNeustartgrund: %s\n", FW_VERSION, millis() / 1000,
-           resetReasonName(reason));
+  snprintf(buf, sizeof(buf), "Firmware %s\nLaufzeit %llu s\nNeustartgrund: %s\n", FW_VERSION,
+           (unsigned long long)(uptimeMs / 1000), resetReasonName(reason));
   s += buf;
-  snprintf(buf, sizeof(buf), "WLAN %d dBm, Trennungen %lu", WiFi.RSSI(), (unsigned long)wifiDisconnects);
+  snprintf(buf, sizeof(buf), "WLAN %d dBm, Trennungen %lu", WiFi.RSSI(), (unsigned long)network.disconnects);
   s += buf;
-  if (lastDisconnectReason) {
-    snprintf(buf, sizeof(buf), " (zuletzt Grund %u: %s)", lastDisconnectReason,
-             WiFi.STA.disconnectReasonName((wifi_err_reason_t)lastDisconnectReason));
+  if (network.lastDisconnectReason) {
+    snprintf(buf, sizeof(buf), " (zuletzt Grund %u: %s)", (unsigned)network.lastDisconnectReason,
+             WiFi.STA.disconnectReasonName((wifi_err_reason_t)network.lastDisconnectReason));
+    s += buf;
+  }
+  s += "\n";
+  if (network.disconnects) {
+    snprintf(buf, sizeof(buf), "Letzte WLAN-Trennung bei %llu ms seit Start\n",
+             (unsigned long long)network.lastDisconnectMs);
+    s += buf;
+  }
+  snprintf(buf, sizeof(buf), "WLAN-Wiederverbindungen (IP nach Trennung) seit Start: %lu",
+           (unsigned long)network.reacquisitions);
+  s += buf;
+  if (network.reacquisitions) {
+    snprintf(buf, sizeof(buf), ", zuletzt bei %llu ms seit Start", (unsigned long long)network.lastReacquisitionMs);
+    s += buf;
+  }
+  s += "\n";
+  snprintf(buf, sizeof(buf), "SNTP-Zeitabgleiche seit Start: %lu", (unsigned long)network.timeSyncs);
+  s += buf;
+  if (network.timeSyncs) {
+    snprintf(buf, sizeof(buf), ", zuletzt bei %llu ms seit Start", (unsigned long long)network.lastTimeSyncMs);
     s += buf;
   }
   s += "\n";
@@ -1089,14 +1275,15 @@ static String diagDetails() {
            st.screenTimeoutMin ? "" : " (immer an)");
   s += buf;
   snprintf(buf, sizeof(buf),
-           "Battery Boost %s, Fahrzeugwechsel %s, Ladelimit %s, Solarseite %s (Bausteine %u/%u/%u-%u-%u, Position %d), "
+           "Battery Boost %s, Fahrzeugwechsel %s, Ladelimit %s, Phasenwahl %s, Solarseite %s (Bausteine %u/%u/%u-%u-%u, Position %d), "
            "Passwort gesetzt %s, Standort gesetzt %s, Sprache %s, eigener Name im Heimnetz %s\n",
-           yesNo(st.boostButton), yesNo(st.vehicleSwitch), yesNo(st.chargeLimit), yesNo(st.solarViews.enabled),
+           yesNo(st.boostButton), yesNo(st.vehicleSwitch), yesNo(st.chargeLimit), yesNo(st.phaseSwitch), yesNo(st.solarViews.enabled),
            st.solarViews.primary.big, st.solarViews.primary.mid, st.solarViews.primary.tile[0],
            st.solarViews.primary.tile[1], st.solarViews.primary.tile[2], pageOrder().solarPosition() + 1,
            yesNo(!st.password.isEmpty()), yesNo(st.latitude != 0 || st.longitude != 0), lang::code(),
            yesNo(st.hostname != HOSTNAME));
   s += buf;
+  s += String("Touch-PIN erlaubt ") + yesNo(st.touchPinSetup) + ", eingerichtet " + yesNo(!touchLock->allowsPortal()) + "\n";
   snprintf(buf, sizeof(buf), "WLAN-Kanal %d, Uhrzeit bekannt %s\n", (int)WiFi.channel(), yesNo(timeValid()));
   s += buf;
   snprintf(buf, sizeof(buf),
@@ -1135,8 +1322,8 @@ static String diagDetails() {
   }
   const EvccState& h = states[0];
   snprintf(buf, sizeof(buf),
-           "Haus: PV %s, Hausakku %s, Netz %s, Prognose %s, Battery Boost in evcc %s, PV-Anlagen %u, Fahrzeuge %u\n",
-           yesNo(h.pvPower >= 0), yesNo(h.batterySoc >= 0), yesNo(h.hasGrid), yesNo(h.solarToday >= 0),
+           "Haus: PV %s, Hausakku %s, Netz %s, Netzpreis %s, Prognose %s, Battery Boost in evcc %s, PV-Anlagen %u, Fahrzeuge %u\n",
+           yesNo(h.pvPower >= 0), yesNo(h.batterySoc >= 0), yesNo(h.hasGrid), yesNo(h.gridPrice.known), yesNo(h.solarToday >= 0),
            yesNo(h.hasBoost), solar.plantTotal, vehicles.count);
   s += buf;
   if (h.solarToday >= 0) {
@@ -1464,6 +1651,9 @@ static void handleSettings() {
               tr("Die Fahrzeugzeile antippen schaltet durch die Fahrzeuge aus evcc."));
   h += toggle("limit", s.chargeLimit, tr("Ladelimit"),
               tr("Steht neben dem Fahrzeug; antippen stellt es für diese Ladung ein."));
+  h += toggle("phases", s.phaseSwitch, tr("Phasenwahl"),
+              tr("Auto, 1-phasig oder 3-phasig über das Zahnrad am Ladepunkt wählen. Nur bei Wallboxen, die selbst "
+                 "umschalten; das Ladelimit liegt dann auch dort."));
   h += toggle("boost", s.boostButton, "Battery Boost",
               tr("Im Modus Smart die Akku-Anzeige antippen, um den Hausakku dazuzuschalten."));
   h += String("<details><summary>") + tr("Kacheln bei angestecktem Fahrzeug") + "</summary>";
@@ -1478,6 +1668,9 @@ static void handleSettings() {
     h += "</select>";
   }
   h += "</details>";
+
+  h += toggle(overview::SETTINGS_KEY, s.loadpointOverview, tr("Ladepunktübersicht anzeigen"),
+              tr("Bei genau zwei konfigurierten Ladepunkten als letzte Wischseite. Nur Anzeige, keine Steuerung."));
 
   h += String("<h2>") + tr("Solarseite") + "</h2>";
   h += toggle("solar", s.solarViews.enabled, tr("Solarseite anzeigen"),
@@ -1522,7 +1715,7 @@ static void handleSettings() {
                     ? fmt(tr(" Eingestellt sind %lu Hz."), (unsigned long)s.backlightHz)
                     : String()))
                   .c_str());
-  h += field("timeout", tr("Bildschirm ausschalten"), tr("Solange kein Auto lädt und niemand das Display bedient.")) +
+  h += field("timeout", tr("Bildschirm ausschalten"), tr("Nach dieser Zeit ohne Bedienung oder Änderung am Ladepunkt.")) +
        "<select id=\"timeout\" name=\"timeout\">";
   bool listed = false;
   for (int minutes : {0, 1, 2, 5, 10, 15, 30, 60, 120, 240}) {
@@ -1533,6 +1726,8 @@ static void handleSettings() {
     h += option(minutes, s.screenTimeoutMin, timeoutLabel(minutes).c_str());
   }
   h += "</select>";
+  h += toggle("chargeawake", s.keepScreenOnWhileCharging, tr("Bildschirm beim Laden eingeschaltet lassen"),
+              tr("Wenn ausgeschaltet, gilt die Abschaltzeit auch beim Laden. Das tägliche Einschalt-Zeitfenster hat Vorrang."));
   h += toggle("screenwin", s.screenWindow.enabled, tr("Tägliches Einschalt-Zeitfenster"),
               tr("Im Zeitfenster bleibt der Bildschirm an. Außerhalb wecken Antippen oder /wake ihn für höchstens "
                  "5 Minuten, bei „Nie“ für 1 Minute. Ohne gültige Uhrzeit bleibt das Verhalten unverändert."));
@@ -1580,6 +1775,9 @@ static void handleSettings() {
        "<input id=\"name\" name=\"name\" required maxlength=\"" + String(MAX_HOSTNAME_LEN) +
        "\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" "
        "value=\"" + htmlEscape(s.hostname) + "\">";
+  h += toggle("pinsetup", s.touchPinSetup, tr("Touch-PIN erlauben"),
+              tr("Danach am Display kurz auf den Titel tippen und eine PIN festlegen. Ablesen und Wischen gehen ohne PIN. "
+                 "Eine vergessene PIN löscht nur das Zurücksetzen per USB."));
   h += toggle("autoupd", s.autoUpdate, tr("Automatische Updates"),
               tr("Installiert neue Versionen, sobald das Display zehn Minuten nicht gebraucht wird und kein Auto lädt."));
   h += field("pw", tr("Passwort"),
@@ -1727,10 +1925,10 @@ HOUSE=I('<path d="M8 30 32 9l24 21"/><path d="M15 26v28h34V26"/><path d="M27 54V
 GRID=I('<path d="M24 58 29 8h6l5 50"/><path d="M12 22h40M17 34h30"/>'),
 BAT=I('<rect x="8" y="20" width="42" height="26" rx="6"/><path d="M57 29v8"/><path d="M17 29h18v8H17z" fill="currentColor"/>');
 // Werte von jetzt; ohne Daten von evcc Beispielwerte
-const V=C.v||{pv:4400,sur:3500,home:900,grid:-3000,batp:-500,soc:78,today:18.2,rest:4.3,tom:19,fc:22.5};
+const V=C.v||{pv:4400,sur:3500,home:900,grid:-3000,batp:-500,soc:78,today:18.2,rest:4.3,tom:19,fc:22.5,price:'26{{@dec}}3 ct'};
 const kw=w=>(Math.abs(w)/1000).toFixed(1).replace('.','{{@dec}}'),kwh=e=>e.toFixed(1).replace('.','{{@dec}}')+' kWh';
 const no={bat:'{{evcc meldet keinen Hausakku}}',grid:'{{evcc meldet keine Netzleistung}}',plants:'{{nur bei mehreren PV-Anlagen in evcc}}',
-hist:'{{braucht evcc ab Version 0.319}}',fc:'{{evcc hat keine Solarprognose}}'};
+hist:'{{braucht evcc ab Version 0.319}}',fc:'{{evcc hat keine Solarprognose}}',price:'{{evcc meldet keinen aktuellen Netzpreis}}'};
 const BIG=[{n:'{{Erzeugung}}',d:'{{Was die PV-Anlage gerade liefert}}',lb:'{{Erzeugung jetzt}}',v:kw(V.pv),ic:SUN},
 {n:'{{Überschuss}}',d:'{{Was gerade übrig ist, etwa fürs Auto}}',lb:'{{Überschuss jetzt}}',v:kw(V.sur),ic:SUN},
 {n:'{{Verbrauch}}',d:'{{Verbrauch im Haus ohne Ladepunkte}}',lb:'{{Verbrauch jetzt}}',v:kw(V.home),ic:HOUSE},
@@ -1748,9 +1946,10 @@ const TILE=[{n:'{{Heute erzeugt}}',l:'{{HEUTE}}',w:kwh(V.today),need:'hist'},
 {n:'{{Netz}}',d:'{{jetzt, Einspeisung oder Bezug}}',l:V.grid>0?'{{AUS NETZ}}':'{{INS NETZ}}',w:kw(V.grid)+' kW',need:'grid'},
 {n:'{{Hausakku-Ladestand}}',d:'{{in Prozent}}',l:'{{AKKU}}',w:Math.round(V.soc)+'{{@pct}}',need:'bat'},
 {n:'{{Keine Kachel}}',d:'{{Die anderen Kacheln werden breiter}}',l:'',w:'–'},
-{n:'{{Hausakku-Leistung}}',d:'{{jetzt, beim Laden oder Entladen}}',l:V.batp<=-50?'{{IN AKKU}}':V.batp>=50?'{{AUS AKKU}}':'{{AKKU}}',w:kw(V.batp)+' kW',need:'bat'}];
+{n:'{{Hausakku-Leistung}}',d:'{{jetzt, beim Laden oder Entladen}}',l:V.batp<=-50?'{{IN AKKU}}':V.batp>=50?'{{AUS AKKU}}':'{{AKKU}}',w:kw(V.batp)+' kW',need:'bat'},
+{n:'{{Netzpreis}}',d:'{{jetzt, je kWh Netzbezug}}',l:'{{NETZPREIS}}',w:V.price||'–',need:'price'}];
 // Reihenfolge in der Auswahl; die Nummern stehen so im Speicher des Displays
-const TORD=[0,1,2,3,4,5,6,7,8,10,9];
+const TORD=[0,1,2,3,4,5,6,7,11,8,10,9];
 const SLOTS=[{id:'big',t:'{{Große Zahl}}',o:BIG},{id:'mid',t:'{{Diagramm}}',o:MID},{id:'t1',t:'{{Kachel links}}',o:TILE,ord:TORD},
 {id:'t2',t:'{{Kachel Mitte}}',o:TILE,ord:TORD},{id:'t3',t:'{{Kachel rechts}}',o:TILE,ord:TORD}];
 const DEF=C.second?{big:2,mid:2,t1:4,t2:7,t3:8}:{big:0,mid:C.has.plants?3:1,t1:0,t2:1,t3:2};
@@ -1901,15 +2100,18 @@ static void handleSolarEditor(SolarView view) {
   uint8_t mid = layout.mid;
   if (mid == SOLAR_MID_AUTO)
     mid = layout.big == SOLAR_BIG_SURPLUS ? SOLAR_MID_FLOW : solar.plantCount >= 2 ? SOLAR_MID_PLANTS : SOLAR_MID_CHART;
-  char values[200] = "null";
+  char values[240] = "null";
+  char price[24] = "";
+  if (s.gridPrice.known)
+    gridprice::format(price, sizeof(price), s.gridPrice, gridprice::Detail::Unit, lang::decimal());
   if (data)
     snprintf(values, sizeof(values),
              "{\"pv\":%.0f,\"sur\":%.0f,\"home\":%.0f,\"grid\":%.0f,\"batp\":%.0f,\"soc\":%.0f,\"today\":%.1f,\"rest\":%.1f,"
-             "\"tom\":%.1f,\"fc\":%.1f}",
+             "\"tom\":%.1f,\"fc\":%.1f,\"price\":\"%s\"}",
              fmaxf(0.0f, s.pvPower), ui::surplusPower(s), fmaxf(0.0f, s.homePower), s.gridPower, s.batteryPower,
              fmaxf(0.0f, s.batterySoc), solar.today, fmaxf(0.0f, s.solarToday) / 1000.0f,
-             fmaxf(0.0f, s.solarTomorrow) / 1000.0f, solar.forecastToday);
-  char json[464];
+             fmaxf(0.0f, s.solarTomorrow) / 1000.0f, solar.forecastToday, price);
+  char json[528];
   const PageOrder order = pageOrder(view);
   const bool enabled = st.solarViews.enabled;
   // Ohne Daten von evcc ist unbekannt, was es liefert: dann bleibt alles wählbar. Verlauf und Anlagen
@@ -1917,11 +2119,11 @@ static void handleSolarEditor(SolarView view) {
   snprintf(json, sizeof(json),
            "{\"big\":%u,\"mid\":%u,\"t\":[%u,%u,%u],\"on\":%d,\"saved\":%d,\"second\":%d,\"page\":%d,\"pages\":%d,"
            "\"has\":{\"bat\":%d,\"grid\":%d,\"plants\":%d,"
-           "\"hist\":%d,\"fc\":%d},\"hideRest\":%d,\"v\":%s}",
+           "\"hist\":%d,\"fc\":%d,\"price\":%d},\"hideRest\":%d,\"v\":%s}",
            layout.big, mid, layout.tile[0], layout.tile[1], layout.tile[2], enabled && (!second || st.solarViews.secondEnabled),
            (int)web.arg("saved").toInt(), second, order.index(0, view), order.count(),
            !data || s.batterySoc >= 0, !data || s.hasGrid, !data || !enabled || solar.plantCount >= 2,
-           !data || !enabled || solar.valid, !data || s.solarToday >= 0,
+           !data || !enabled || solar.valid, !data || s.solarToday >= 0, !data || s.gridPrice.known,
            data && s.solarToday >= 0 && !s.showSolarRest(solar.valid), values);
   String h = page(SOLAR_EDITOR_HEAD);
   h.reserve(16384);
@@ -1958,7 +2160,10 @@ static void startWebServer() {
   guarded("/settings", handleSettings);
   guarded("/solar", [] { handleSolarEditor(SolarView::Primary); });
   guarded("/solar2", [] { handleSolarEditor(SolarView::Secondary); });
-  guarded("/screenshot.bmp", []() { display::sendScreenshot(web); });
+  guarded("/screenshot.bmp", []() {
+    if (ui::pinDialogOpen()) web.send(409, "text/plain", "Touch-PIN\n");
+    else display::sendScreenshot(web);
+  });
   guarded("/preview", handlePreview);
   // Update-Status; ?check=1 prüft sofort, ?install=1 installiert eine gefundene neue Version sofort
   guarded("/update", []() {
@@ -2025,6 +2230,11 @@ static void startWebServer() {
 
 static void startNetworkServices() {
   if (!timeStarted) {
+    esp_sntp_set_time_sync_notification_cb([](struct timeval*) {
+      portENTER_CRITICAL(&networkDiagnosticsMux);
+      networkDiagnostics.onTimeSync(bootUptimeMs());
+      portEXIT_CRITICAL(&networkDiagnosticsMux);
+    });
     configTzTime(TIMEZONE, NTP_SERVER_1, NTP_SERVER_2);
     timeStarted = true;
   }
@@ -2067,11 +2277,13 @@ void setup() {
 
   recordBoot();
   settings::load();
+  initTouchPin();
   display::begin(settings::get().rotation, settings::get().backlightHz);
   brightness = backlightBrightness.target(true, settings::get().brightnessPct);
   lastActivity = millis();
 
-  ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected);
+  ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected,
+            onPhasesSelected);
   ui::onMessageTap(closeSettings);
   ui::onDecoAnswer(onDecoAnswer);
   ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), tr("WLAN-Verbindung wird aufgebaut"));
@@ -2081,8 +2293,25 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // kein Modem-Sleep am Netzteil: verhindert verpasste Schlüsselwechsel im WLAN
   WiFi.setAutoReconnect(true);
+  WiFi.onEvent(
+      [](WiFiEvent_t, WiFiEventInfo_t info) {
+        portENTER_CRITICAL(&networkDiagnosticsMux);
+        networkDiagnostics.onStationDisconnected(bootUptimeMs(), info.wifi_sta_disconnected.reason);
+        portEXIT_CRITICAL(&networkDiagnosticsMux);
+      },
+      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent(
+      [](WiFiEvent_t) {
+        portENTER_CRITICAL(&networkDiagnosticsMux);
+        networkDiagnostics.onStationGotIp(bootUptimeMs());
+        portEXIT_CRITICAL(&networkDiagnosticsMux);
+      },
+      ARDUINO_EVENT_WIFI_STA_GOT_IP);
   setupPortal();
-  if (wm.autoConnect(PORTAL_AP_NAME)) {
+  const bool allowPortal = touchLock->allowsPortal();
+  wm.setEnableConfigPortal(allowPortal);
+  // Mit PIN im WLAN weiter verbinden, aber ohne offenes Ausweichportal.
+  if (wm.autoConnect(PORTAL_AP_NAME) || !allowPortal) {
     ui::showMain();
   } else {
     portalActive = true;
@@ -2092,14 +2321,7 @@ void setup() {
              PORTAL_AP_NAME);
     ui::showMessage(ICON_WIFI_OFF, tr("WLAN einrichten"), text);
   }
-  WiFi.onEvent(
-      [](WiFiEvent_t, WiFiEventInfo_t info) {
-        wifiDisconnects = wifiDisconnects + 1;
-        lastDisconnectReason = info.wifi_sta_disconnected.reason;
-      },
-      ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-
-  evcc::begin();
+  evcc::begin(allowTouchDispatch);
   showStartPage();
   updater::begin();
 }
@@ -2167,6 +2389,7 @@ static void handleUpdates() {
 }
 
 void loop() {
+  ui::updateTouchPin();
   lv_timer_handler();
   wm.process();
   maintainWifi();

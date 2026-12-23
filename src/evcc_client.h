@@ -5,6 +5,8 @@
 #include "pv_scaling.h"
 
 #include "co2_limit.h"
+#include "grid_price.h"
+#include "phase_selection.h"
 
 // Die drei regulären Modustasten. evcc ab 0.316 kennt intern nur off/smart/now:
 //   Smart  = smart + "immer laden" aus  → nur Sonnenüberschuss (heißt in evcc genauso)
@@ -28,10 +30,14 @@ struct EvccState {
   float chargePower = 0;    // W
   bool charging = false;
   bool connected = false;
+  bool hasChargePower = false;
+  bool hasCharging = false;
+  bool hasConnected = false;
   bool heating = false;     // Heizgerät (z. B. Wärmepumpe): "Ladestand" ist eine Temperatur
   float chargedEnergy = 0;  // Wh (aktuelle Sitzung)
   uint32_t chargeDuration = 0;  // s
   int phasesActive = 0;
+  phases::Selection phaseSelection;
   float sessionSolarPct = 0;  // 0..100
   float greenShare = -1;      // 0..1, aktueller Sonnenanteil der Ladeleistung
   float vehicleSoc = 0;       // %, bei Heizgeräten die Temperatur in °C
@@ -47,6 +53,8 @@ struct EvccState {
   uint32_t pvRemaining = 0;   // s
   bool planActive = false;
   bool smartCostActive = false;
+  bool smartCostCo2 = false;  // die Grenze gilt für CO2 statt für den Preis
+  uint32_t smartCostIn = 0;   // s bis zum nächsten Zeitfenster unter der Grenze laut evcc (0 = keins bekannt)
   co2::Limit co2Limit;       // g/kWh, -1 = nicht gesetzt; 0 ist ein gültiger Wert
   bool hasBoost = false;      // evcc kennt Battery Boost
   bool batteryBoost = false;  // Hausakku hilft im Modus Smart beim Laden
@@ -59,6 +67,7 @@ struct EvccState {
   float prioritySoc = 0;      // %, bis hierhin geht die Sonne zuerst in den Hausakku (0 = Fahrzeug zuerst)
   float gridPower = 0;        // W wie in evcc: + = Netzbezug, − = Einspeisung
   bool hasGrid = false;       // evcc kennt die Netzleistung
+  gridprice::Price gridPrice; // aktueller Netzstrompreis
   float minChargePower = 0;   // W, ab diesem Überschuss startet Smart (Mindeststrom × Phasen × 230 V)
   float solarToday = -1;      // Wh, Solarprognose für den Rest des Tages (-1 = keine Prognose)
   float solarTomorrow = -1;   // Wh, Solarprognose für morgen
@@ -95,7 +104,7 @@ struct EvccVehicles {
 };
 
 enum class CommandResult : uint8_t { None, Ok, Failed };
-enum class Command : uint8_t { Mode, Boost, Vehicle, Limit, Co2, Count };
+enum class Command : uint8_t { Mode, Boost, Vehicle, Limit, Co2, Phases, Count };
 
 // Zuletzt ausgeführter Befehl einer Art an einem Ladepunkt
 struct CommandStatus {
@@ -118,20 +127,22 @@ struct EvccDiagnostics {
 // Ladepunkte werden über ihre Position in den Einstellungen angesprochen (0 … count()-1)
 namespace evcc {
 using Diagnostics = EvccDiagnostics;
-void begin();
+void begin(bool (*allowTouchDispatch)(uint32_t session));
 uint8_t count();
+uint8_t loadpointNumber(uint8_t index);
 // Kopiert den neuesten Zustand aller Ladepunkte, die Fahrzeugliste, Solar- und Stromkreisdaten,
 // sofern sich seit dem letzten Aufruf etwas geändert hat; dann true.
 bool latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar, circuit::List& circuits);
 // Befehle laufen im Netzwerk-Task; je Art und Ladepunkt zählt nur der zuletzt angefragte.
 // Rückgabe: Nummer der Anfrage, zum Abgleich mit status().
-uint32_t requestMode(uint8_t index, ChargeMode mode);
-uint32_t requestBoost(uint8_t index, bool on);
+uint32_t requestMode(uint8_t index, ChargeMode mode, uint32_t session);
+uint32_t requestBoost(uint8_t index, bool on, uint32_t session);
 // Fahrzeug am Ladepunkt setzen (leerer Name = Gastfahrzeug / Zuordnung lösen)
-uint32_t requestVehicle(uint8_t index, const char* name);
+uint32_t requestVehicle(uint8_t index, const char* name, uint32_t session);
 // Ladelimit setzen: in Prozent (limitsoc) oder als Energie dieser Ladung in kWh (limitenergy, 0 = keins)
-uint32_t requestLimit(uint8_t index, bool energy, float value);
-uint32_t requestCo2(uint8_t index, double before, int value);
+uint32_t requestLimit(uint8_t index, bool energy, float value, uint32_t session);
+uint32_t requestCo2(uint8_t index, double before, int value, uint32_t session);
+uint32_t requestPhases(uint8_t index, int before, int value, uint32_t session);
 CommandStatus status(Command command, uint8_t index);
 // Kleinster bisher freier Stack des Netzwerk-Tasks in Byte (für /diag)
 uint32_t stackFree();

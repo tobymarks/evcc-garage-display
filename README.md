@@ -29,8 +29,8 @@ Diese README beschreibt Funktionen und Technik.
 | Bereich | Inhalt |
 | --- | --- |
 | Kopfzeile | Name des Ladepunkts, Uhrzeit, Ladestand des Hausakkus (sofern vorhanden), Warnsymbol bei WLAN-/evcc-Problemen |
-| Mitte | Angestecktes Fahrzeug mit Ladestand (antippen wechselt durch die in evcc angelegten Fahrzeuge und „Gastfahrzeug"), darunter die Ladeleistung in kW mit grünem Blitz beim Laden. Ohne Fahrzeug der aktuelle Sonnenüberschuss (was gerade in den Akku und ins Netz geht) mit Kacheln für Haus, Akku und Solarprognose (Rest heute, abends für morgen) – und ob der Überschuss für Smart reicht. Ohne PV-Anlage nur „Kein Fahrzeug" |
-| Statuszeile | z. B. „Lädt · 3-phasig", „Wartet auf Sonnenüberschuss", „Genug Sonne – Start in 0:45" |
+| Mitte | Angestecktes Fahrzeug mit Ladestand und, falls begrenzt, dem Ziel („82 % → 90 %“, das niedrigere Limit aus evcc und Auto; antippen wechselt durch die in evcc angelegten Fahrzeuge und „Gastfahrzeug"), darunter die Ladeleistung in kW mit grünem Blitz beim Laden. Ohne Fahrzeug der aktuelle Sonnenüberschuss (was gerade in den Akku und ins Netz geht) mit Kacheln für Haus, Akku und Solarprognose (Rest heute, abends für morgen) – und ob der Überschuss für Smart reicht. Ohne PV-Anlage nur „Kein Fahrzeug" |
+| Statuszeile | z. B. „Lädt · 3-phasig", „Wartet auf Sonnenüberschuss", „Günstiger Strom in 2:07 h", „Genug Sonne – Start in 0:45" |
 | Balken | Energiefluss wie in evcc, die Werte stehen im Balken: Netzbezug (grau), Sonne (grün), Hausakku entlädt (dunkelgrün), Einspeisung (gelb). Beim Laden steht der Sonnenanteil der Ladung in der Statuszeile. Ohne Netzleistung in evcc nur Sonnen- und Netzanteil der Ladeleistung |
 | Kacheln | Ab Werk geladene Energie, Dauer und durchschnittlicher Sonnenanteil der Sitzung. Unter `/settings` → „Ladepunktseite“ → „Kacheln bei angestecktem Fahrzeug“ lässt sich jede Position belegen oder ausblenden. Die Kachel „Fahrzeug-Ladestand“ zeigt den Ladestand des angesteckten Autos auch bei eingeblendetem Ladelimit und vor Ladebeginn. Bei Heizgeräten zeigt sie die Temperatur, bei fehlendem Wert einen Strich. |
 | Unten | Modustasten Smart · Langsam · Schnell, jeweils mit kurzer Beschreibung |
@@ -55,8 +55,9 @@ wie sonst zum Ladepunkt. Tagesverlauf und Tagesertrag kommen aus dem Verlauf von
 Was die Solarseite zeigt, lässt sich unter `/settings` → „Solarseite einrichten“ aus festen Bausteinen wählen; ab
 Werk bleibt sie wie beschrieben. Zur Wahl stehen die **große Zahl** (Erzeugung, Überschuss, Verbrauch, Netz,
 Hausakku), das **Diagramm** (Tagesverlauf, Energiebalken mit Tagesverlauf, Anlagen einzeln) und die **drei
-Kacheln** (heute erzeugt, Rest heute, morgen, Prognose heute, Erzeugung, Überschuss, Verbrauch, Netz, Ladestand
-oder Leistung des Hausakkus oder keine Kachel). Die Seite zeigt eine Vorschau, die sofort reagiert, und lädt auf Wunsch das
+Kacheln** (heute erzeugt, Rest heute, morgen, Prognose heute, Erzeugung, Überschuss, Verbrauch, Netz,
+aktueller Netzstrompreis, Ladestand oder Leistung des Hausakkus oder keine Kachel). Die Seite zeigt eine
+Vorschau, die sofort reagiert, und lädt auf Wunsch das
 echte Bild vom Display. Was evcc nicht liefert, ist dort nicht wählbar. Der Überschuss ist gerechnet wie auf der
 Ladepunktseite ohne Fahrzeug: Einspeisung und, sobald der Hausakku seinen Vorrang erreicht hat, auch seine
 Ladeleistung – für ein Display im Haus: Lohnt es sich gerade, die Spülmaschine einzuschalten?
@@ -175,6 +176,9 @@ werden erkannt (dann `pv` / `minpv`).
   je Stunde zusammengefasst – nur, wenn die Seite eingeschaltet ist
 - Umschalten: `POST /api/loadpoints/<n>/alwayscharge/{on|off}`, `POST /api/loadpoints/<n>/mode/{smart|now|off}` sowie `POST /api/loadpoints/<n>/vehicle/<name>` bzw. `DELETE /api/loadpoints/<n>/vehicle`; Ladelimit: `POST /api/loadpoints/<n>/limitsoc/<Prozent>` bzw. `POST /api/loadpoints/<n>/limitenergy/<kWh>`
 - Netzwerk läuft in einem eigenen Task auf Kern 0, die Oberfläche bleibt dadurch flüssig
+- Phasenwahl (ab Werk aus): Ist sie unter `/settings` → „Ladepunktseite" eingeschaltet und meldet evcc eine Wallbox
+  mit automatischer Umschaltung, stehen Auto, 1P und 3P in den Lade-Einstellungen (Zahnrad), ebenso das Ladelimit:
+  `POST /api/loadpoints/<n>/phases/{0|1|3}`. Als übernommen gilt die Auswahl erst, wenn evcc sie zurückmeldet
 - CO₂-Grenze: Wenn evcc im Modus „Smart“ einen CO₂-Tarif für die Ladeplanung meldet und der Ladepunkt nicht
   vom automatischen Optimierer gesteuert wird, öffnet das Zahnrad neben dem Fahrzeug die Lade-Einstellungen.
   Dort stehen die CO₂-Grenze und, falls verfügbar und eingeschaltet, das Ladelimit. Ohne CO₂-Tarif lässt sich
@@ -246,7 +250,7 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
 
 - **Einstellungen im Heimnetz:** im Browser `http://evcc-garage.local:8080` aufrufen (leitet auf `/settings`).
   Unter „Ladepunktseite" und „Solarseite" lässt sich ein- und ausschalten, was das Display zeigt und was sich
-  antippen lässt (Fahrzeug wechseln, Ladelimit, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
+  antippen lässt (Fahrzeug wechseln, Ladelimit, Phasenwahl, Battery Boost, Solarseite); unter „Bildschirm" kann die Seite die
   aktuelle Anzeige des Displays laden. Diese Schalter sowie Design, saisonale Deko, Helligkeit und Bildschirm-Timeout
   wirken sofort.
   Nur Änderungen an evcc-Adresse, Port, Ladepunkten, Drehung, Passwort, Sprache, Name im Heimnetz oder am Schalter „Dimmen mit langsamer
@@ -271,7 +275,18 @@ WLAN auswählen und Passwort eingeben. Schritt für Schritt steht das in der
   speichern: das löscht das Passwort.
 - **Einstellungen am Display** (auch für ein anderes WLAN): „Garage" oben links **3 Sekunden gedrückt halten** →
   das Portal `evcc-Garage` startet erneut. Antippen des Hinweises bricht ab.
-- Nach einem Stromausfall wartet das Display auf den Router und startet nach 5 Minuten ohne WLAN selbst neu.
+- **Touch-PIN (ab Werk aus):** Zuerst unter `/settings` → „System" „Touch-PIN erlauben" einschalten. Dann oben links kurz auf den Titel tippen, 6–10 Zeichen (`0`–`9`, `*`, `#`) eingeben und
+  bestätigen. Aufwecken, Ablesen und Wischen bleiben möglich. Zum Ändern erst entsperren und dann die gewünschte
+  Taste erneut drücken. Nach einer Minute ohne neue Berührung, beim Ausschalten des Bildschirms und nach einem
+  Neustart sperrt sich der Touchscreen wieder. Die PIN gilt nur am Display, nicht im Heimnetz oder bei Zugriff auf
+  die Hardware. Das Web-Passwort bleibt davon unabhängig.
+- **WLAN ändern mit Touch-PIN:** Das offene Einrichtungsportal bleibt bei aktiver PIN aus, auch wenn der Router
+  nicht erreichbar ist. Erst am Display entsperren, den Titel 3 Sekunden halten und die PIN zum Ausschalten der
+  Sperre erneut eingeben. Danach wie oben das Portal öffnen und die Sperre später wieder einrichten.
+- **Touch-PIN vergessen:** Per USB neu installieren und dabei **„Erase device“** anhaken. Das ist ein kompletter
+  Werksreset, der auch WLAN, Web-Passwort und alle anderen Einstellungen löscht. Ohne Löschen bleibt die PIN erhalten.
+- Nach einem Stromausfall wartet das Display auf den Router. Ohne Touch-PIN startet es nach 5 Minuten ohne WLAN
+  selbst neu; mit Touch-PIN versucht es weiter, sich ohne Einrichtungsportal zu verbinden.
 - Weitere Fragen zu Verbindung, Anzeige und Updates beantwortet die [Hilfe](https://tobymarks.github.io/evcc-garage-display/hilfe.html#fragen).
 
 ## Diagnose
@@ -282,7 +297,7 @@ Im Heimnetz unter `http://evcc-garage.local:8080`:
 | --- | --- |
 | `/settings` | Einstellungen ändern (wie im Portal, ohne WLAN) |
 | `/screenshot.bmp` | aktueller Bildschirminhalt |
-| `/preview?s=charging\|solar\|fast\|nocar\|nocarlow\|nocarfull\|night\|waiting\|start\|off\|stale&dark=0\|1` | zeigt 60 s lang einen Beispielzustand ([src/preview.cpp](src/preview.cpp)), die Solarseite mit `pv`, `pvmulti`, `pvnight`, `pvsummer` oder mit den echten Daten `pvlive` (`&cfg=1,2,0,9,2` zeigt sie mit anderen Bausteinen: große Zahl, Diagramm, drei Kacheln – die Nummern wie in [src/config.h](src/config.h)); `&title=…` setzt dazu einen anderen Namen in die Kopfzeile; `&deco=1` zeigt die saisonale Deko auch außerhalb der Weihnachtszeit (ein ladender Zustand startet den Rentierschlitten), `&deco=0` blendet sie aus, `&ask=1` zeigt dazu den Weihnachtsgruß (die Antwort gilt nur für die Vorschau); `/preview` ohne Parameter beendet |
+| `/preview?s=charging\|solar\|fast\|nocar\|nocarlow\|nocarfull\|night\|waiting\|cheap\|lowco2\|start\|off\|stale&dark=0\|1` | zeigt 60 s lang einen Beispielzustand ([src/preview.cpp](src/preview.cpp)), die Solarseite mit `pv`, `pvmulti`, `pvnight`, `pvsummer` oder mit den echten Daten `pvlive` (`&cfg=1,2,0,9,2` zeigt sie mit anderen Bausteinen: große Zahl, Diagramm, drei Kacheln – die Nummern wie in [src/config.h](src/config.h)); `&title=…` setzt dazu einen anderen Namen in die Kopfzeile; `&deco=1` zeigt die saisonale Deko auch außerhalb der Weihnachtszeit (ein ladender Zustand startet den Rentierschlitten), `&deco=0` blendet sie aus, `&ask=1` zeigt dazu den Weihnachtsgruß (die Antwort gilt nur für die Vorschau); `/preview` ohne Parameter beendet |
 | `/update` | Firmware-Version und Stand der automatischen Updates, auch Installationen, nach denen die neue Version nicht lief; `?check=1` prüft sofort, `?install=1` installiert eine gefundene neue Version sofort |
 | `/diag` | Diagnose, auch als Knopf „Diagnose herunterladen“ auf der Einstellungsseite (`/diag?download=1` liefert sie als Datei zum Anhängen an ein Issue; ohne Passwörter, WLAN-Namen, Adressen, Standort und Namen von Ladepunkten oder Fahrzeugen): Laufzeit, Neustartgrund, Zustand des Bildschirms, Flash-Baustein, freier Speicher und Stack des evcc-Tasks, Zustand beider Firmware-Plätze (und ob der Inhalt des anderen startfähig ist), die letzten acht Starts (Firmware, Platz, Grund), zurückgerollte und nicht gestartete Updates, der letzte gespeicherte Absturz, dazu Chip, Touch-Controller, Einstellungen, evcc-Version und was evcc je Ladepunkt liefert |
 | `/wake`, `/sleep` | Bildschirm an- bzw. ausschalten, siehe „Bildschirm von außen schalten" |
@@ -298,6 +313,13 @@ Screenshots der Website in `site/img`. Braucht clang und einmal `pio run`.
 Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktionen sind Schalter unter
 `/settings`.
 
+- **23.12.2026**
+  - Solarseite einrichten: Als Kachel ist jetzt auch der aktuelle Netzstrompreis wählbar (#128). Hat evcc für
+    den Moment keinen gültigen Preis, entfällt die Kachel.
+  - Wartet das Auto im Modus Smart, nennt die Statuszeile den Beginn des nächsten Zeitfensters unter der in evcc
+    gesetzten Grenze: „Günstiger Strom in 2:07 h“ (#112), bei einem CO₂-Tarif „CO2-armer Strom in 2:07 h“ (#115).
+  - Neben dem Ladestand steht das geltende Ladelimit, z. B. „82 % → 90 %“ (#130).
+  - Ohne Auto rechnet „Smart startet ab …“ mit zwei Phasen, wenn evcc für das zugeordnete Fahrzeug zwei meldet.
 - **04.12.2026**
   - Weihnachtszeit auf dem Display: Vom 1. Advent bis 27. Dezember schneit es leise hinter den Inhalten, oben
     hängt eine bunte Lichterkette (beim Laden als Lauflicht), Blitz und Sonne tragen Mütze, und beim Ladestart

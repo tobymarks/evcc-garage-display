@@ -20,15 +20,19 @@ struct Settings {
   uint16_t decoYear;  // Jahr, in dem die Frage nach der Weihnachtsdeko erledigt ist (beantwortet oder zu oft übergangen)
   uint16_t decoOffYear;  // am Display mit „Ausschalten“ beantwortet: seasonDeco ist nur bis zum Ende dieser Weihnachtszeit aus; 0 = nein
   uint8_t screenTimeoutMin;  // 0 = Bildschirm immer an
+  bool keepScreenOnWhileCharging;
   screen::Window screenWindow;
   bool autoUpdate;           // neue Firmware selbst installieren
   bool boostButton;          // Akku-Anzeige oben schaltet im Modus Smart Battery Boost
   uint8_t brightnessPct;     // Helligkeit 10–100 %
   bool vehicleSwitch;        // Fahrzeugzeile antippen wechselt das Fahrzeug
   bool chargeLimit;          // Ladelimit neben der Fahrzeugzeile anzeigen und per Antippen einstellen
+  bool touchPinSetup;        // Touch-PIN am Display einrichten erlauben; eine gesetzte PIN gilt unabhängig davon
+  bool phaseSwitch;          // Phasenwahl (Auto/1P/3P) in den Lade-Einstellungen am Display
   bool loadManagement;       // Stromkreise aus dem evcc-Lastmanagement als eigene Seite anzeigen
   uint8_t loadpointTile[3];  // Kacheln bei angestecktem Fahrzeug, von links nach rechts
   SolarSettings solarViews;
+  bool loadpointOverview = false;
   pv::Peaks solarPeaks = {}; // optionale Nennleistung je evcc-Zähler, gemeinsam für beide Solarseiten
   uint32_t backlightHz;      // Taktung der Hintergrundbeleuchtung ab dem Start: Schalter „Dimmen mit langsamer Taktung“ oder /backlight?hz=…&save=1 (#21)
   uint8_t language;          // Sprache der Oberfläche, siehe Lang in lang.h; ein Wechsel wirkt nach dem Neustart

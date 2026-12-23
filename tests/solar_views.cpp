@@ -15,47 +15,45 @@ struct Preferences {
   void putUChar(const char* key, uint8_t value) { data[key] = value; }
 };
 
-static void testNavigation() {
-  for (int count = 1; count <= MAX_LOADPOINTS; ++count) {
-    for (int pos = 0; pos <= MAX_LOADPOINTS; ++pos) {
-      for (bool primary : {false, true}) {
-        for (bool secondary : {false, true}) {
-          for (bool loadManagement : {false, true}) {
-            const PageOrder order(count, pos, primary, secondary, loadManagement);
-            const int solarCount = primary ? 1 + secondary : 0;
-            const int insert = solarCount && pos < count ? pos : count;
-            const int managementPosition = solarCount ? insert + solarCount : count;
-            assert(order.count() == count + solarCount + loadManagement);
-            assert(order.contains(SolarView::Primary) == primary);
-            assert(order.contains(SolarView::Secondary) == (primary && secondary));
-            assert(order.containsLoadManagement() == loadManagement);
-            for (int i = 0; i < order.count(); ++i) {
-              const auto page = order.at(i);
-              assert(order.index(page.loadpoint, page.solar, page.loadManagement) == i);
-              for (int direction : {-1, 1}) {
-                DisplayPage next{};
-                const bool moved = order.swipe(page.loadpoint, page.solar, page.loadManagement, direction, next);
-                assert(moved == (i + direction >= 0 && i + direction < order.count()));
-                if (moved) assert(order.index(next.loadpoint, next.solar, next.loadManagement) == i + direction);
-              }
-              if (loadManagement && i == managementPosition) {
-                assert(page.loadManagement);
-                continue;
-              }
-              assert(!page.loadManagement);
-              if (solarCount && i >= insert && i < insert + solarCount)
-                assert(page.solar == static_cast<SolarView>(i - insert + 1));
-              else {
-                assert(page.solar == SolarView::None);
-                const int before = i < insert ? 0 : solarCount + (loadManagement ? 1 : 0);
-                assert(page.loadpoint == i - before);
-              }
-            }
-          }
-        }
-      }
+static void testNavigation(int count, int pos, bool primary, bool secondary, bool wantOverview, bool loadManagement) {
+  const PageOrder order(count, pos, primary, secondary, wantOverview, loadManagement);
+  const bool overview = wantOverview && count == 2;
+  const int solarCount = primary ? 1 + secondary : 0;
+  const int insert = solarCount && pos < count ? pos : count;
+  const int managementPosition = insert + solarCount;
+  assert(order.count() == count + solarCount + loadManagement + overview);
+  assert(order.count() <= MAX_DISPLAY_PAGES);
+  assert(order.contains(SolarView::Primary) == primary);
+  assert(order.contains(SolarView::Secondary) == (primary && secondary));
+  assert(order.containsLoadManagement() == loadManagement && order.hasOverview() == overview);
+  for (int i = 0; i < order.count(); ++i) {
+    const auto page = order.at(i);
+    assert(order.index(page.loadpoint, page.solar, page.overview, page.loadManagement) == i);
+    for (int direction : {-1, 1}) {
+      DisplayPage next{};
+      const bool moved =
+          order.swipe(page.loadpoint, page.solar, direction, next, page.overview, page.loadManagement);
+      assert(moved == (i + direction >= 0 && i + direction < order.count()));
+      if (moved) assert(order.index(next.loadpoint, next.solar, next.overview, next.loadManagement) == i + direction);
+    }
+    assert(page.overview == (overview && i == order.count() - 1));
+    assert(page.loadManagement == (loadManagement && i == managementPosition));
+    if (page.overview || page.loadManagement) {
+      assert(page.solar == SolarView::None);
+    } else if (i >= insert && i < insert + solarCount) {
+      assert(page.solar == static_cast<SolarView>(i - insert + 1));
+    } else {
+      assert(page.solar == SolarView::None);
+      assert(page.loadpoint == i - (i < insert ? 0 : solarCount + loadManagement));
     }
   }
+}
+
+static void testNavigation() {
+  for (int count = 1; count <= MAX_LOADPOINTS; ++count)
+    for (int pos = 0; pos <= MAX_LOADPOINTS; ++pos)
+      for (int options = 0; options < 16; ++options)
+        testNavigation(count, pos, options & 1, options & 2, options & 4, options & 8);
 }
 
 static void testPersistence() {
@@ -100,13 +98,44 @@ static void testPersistence() {
   writeSolarSettings(prefs, boot);
   boot = readSolarSettings(prefs);
   assert(!boot.enabled && !boot.secondEnabled && boot.secondary.big == SOLAR_BIG_GRID);
+  boot.primary.tile[1] = SOLAR_TILE_PRICE;
+  writeSolarSettings(prefs, boot);
+  assert(prefs.data.at("st2") == 11);  // gespeicherte Nummern dürfen sich nie verschieben
+  assert(readSolarSettings(prefs).primary.tile[1] == SOLAR_TILE_PRICE);
   prefs.data["s2big"] = prefs.data["s2mid"] = prefs.data["s2t1"] = 255;
   boot = readSolarSettings(prefs);
   assert(boot.secondary.big == SOLAR_BIG_HOME && boot.secondary.mid == SOLAR_MID_FLOW);
   assert(boot.secondary.tile[0] == SOLAR_TILE_NONE);
 }
 
+static void testOverviewNavigation() {
+  const PageOrder probe(2, 1, true, true, true);
+  assert(probe.count() == 5);  // two detail pages, two solar pages and the optional overview
+  for (int count = 1; count <= MAX_LOADPOINTS; ++count) {
+    for (int pos = 0; pos <= MAX_LOADPOINTS; ++pos) {
+      const PageOrder previous(count, pos, true, true);
+      const PageOrder enabled(count, pos, true, true, true);
+      assert(enabled.hasOverview() == (count == 2));
+      assert(enabled.count() == previous.count() + (count == 2));
+      for (int i = 0; i < previous.count(); ++i) {
+        const auto page = enabled.at(i);
+        assert(!page.overview);
+        assert(page.loadpoint == previous.at(i).loadpoint && page.solar == previous.at(i).solar);
+      }
+      if (count != 2) continue;
+      DisplayPage next{};
+      auto last = enabled.at(previous.count() - 1);
+      assert(enabled.swipe(last.loadpoint, last.solar, 1, next) && next.overview);
+      assert(enabled.index(0, SolarView::None, true) == previous.count());
+      assert(!enabled.swipe(0, SolarView::None, 1, next, true));
+      assert(enabled.swipe(0, SolarView::None, -1, next, true) && !next.overview);
+      assert(next.loadpoint == last.loadpoint && next.solar == last.solar);
+    }
+  }
+}
+
 int main() {
+  testOverviewNavigation();
   testNavigation();
   testPersistence();
 }

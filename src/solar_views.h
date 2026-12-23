@@ -81,44 +81,52 @@ void writeSolarSettings(Preferences& prefs, const SolarSettings& settings) {
 struct DisplayPage {
   int loadpoint;
   SolarView solar;
+  bool overview;
   bool loadManagement;
 };
 
-// Die zweite Solarseite steht direkt hinter der ersten, Lastmanagement dahinter.
+// Die zweite Solarseite steht direkt hinter der ersten, Lastmanagement dahinter, die Übersicht am Ende.
 class PageOrder {
  public:
-  PageOrder(int loadpoints, int position, bool primary, bool secondary, bool loadManagement = false)
+  PageOrder(int loadpoints, int position, bool primary, bool secondary, bool overview = false,
+            bool loadManagement = false)
       : loadpoints_(loadpoints), position_(position < loadpoints ? position : loadpoints),
-        solarCount_(primary ? 1 + secondary : 0), loadManagement_(loadManagement) {}
+        solarCount_(primary ? 1 + secondary : 0), overview_(overview && loadpoints == 2),
+        loadManagement_(loadManagement) {}
 
-  int count() const { return loadpoints_ + solarCount_ + loadManagement_; }
+  bool hasOverview() const { return overview_; }
+  int count() const { return loadpoints_ + solarCount_ + loadManagement_ + overview_; }
   int solarPosition() const { return position_; }
   bool contains(SolarView view) const { return static_cast<int>(view) <= solarCount_; }
   bool containsLoadManagement() const { return loadManagement_; }
-  int index(int loadpoint, SolarView view, bool loadManagement = false) const {
-    if (loadManagement) return loadManagementPosition();
+  int index(int loadpoint, SolarView view, bool overview = false, bool loadManagement = false) const {
+    if (overview && overview_) return count() - 1;
+    if (loadManagement && loadManagement_) return loadManagementPosition();
     if (view != SolarView::None) return position_ + static_cast<int>(view) - 1;
     int index = loadpoint + (loadpoint >= position_ ? solarCount_ : 0);
     if (loadManagement_ && index >= loadManagementPosition()) index++;
     return index;
   }
-  bool swipe(int loadpoint, SolarView view, bool loadManagement, int delta, DisplayPage& next) const {
-    if (!contains(view) || (loadManagement && !loadManagement_)) return false;
-    const int target = index(loadpoint, view, loadManagement) + delta;
+  bool swipe(int loadpoint, SolarView view, int delta, DisplayPage& next, bool overview = false,
+             bool loadManagement = false) const {
+    if (!contains(view) || (overview && !overview_) || (loadManagement && !loadManagement_)) return false;
+    const int target = index(loadpoint, view, overview, loadManagement) + delta;
     if (target < 0 || target >= count()) return false;
     next = at(target);
     return true;
   }
   DisplayPage at(int index) const {
-    if (index < position_) return {index, SolarView::None, false};
-    if (index < position_ + solarCount_) return {0, static_cast<SolarView>(index - position_ + 1), false};
-    if (loadManagement_ && index == loadManagementPosition()) return {0, SolarView::None, true};
+    if (overview_ && index == count() - 1) return {0, SolarView::None, true, false};
+    if (index < position_) return {index, SolarView::None, false, false};
+    if (index < position_ + solarCount_)
+      return {0, static_cast<SolarView>(index - position_ + 1), false, false};
+    if (loadManagement_ && index == loadManagementPosition()) return {0, SolarView::None, false, true};
     const int afterManagement = loadManagement_ && index > loadManagementPosition() ? 1 : 0;
-    return {index - solarCount_ - afterManagement, SolarView::None, false};
+    return {index - solarCount_ - afterManagement, SolarView::None, false, false};
   }
 
  private:
   int loadManagementPosition() const { return solarCount_ ? position_ + solarCount_ : loadpoints_; }
   int loadpoints_, position_, solarCount_;
-  bool loadManagement_;
+  bool overview_, loadManagement_;
 };

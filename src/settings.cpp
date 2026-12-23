@@ -5,6 +5,7 @@
 #include "board.h"
 #include "config.h"
 #include "lang.h"
+#include "loadpoint_overview.h"
 
 static Settings s;
 static Preferences prefs;
@@ -25,18 +26,22 @@ void settings::load() {
   s.decoYear = prefs.getUShort("decoyear", 0);
   s.decoOffYear = prefs.getUShort("decooff", 0);
   s.screenTimeoutMin = prefs.getUChar("timeout", DEFAULT_SCREEN_TIMEOUT_MIN);
+  s.keepScreenOnWhileCharging = prefs.getBool("chargeawake", true);
   s.screenWindow = screen::Window::fromStored(prefs.getUInt(SCREEN_WINDOW_KEY, 0));
   s.autoUpdate = prefs.getBool("autoupd", DEFAULT_AUTO_UPDATE);
   s.boostButton = prefs.getBool("boost", false);
   s.brightnessPct = prefs.getUChar("bright", DEFAULT_BRIGHTNESS_PCT);
   s.vehicleSwitch = prefs.getBool("vehsw", true);
   s.chargeLimit = prefs.getBool("limit", false);
+  s.touchPinSetup = prefs.getBool("pinsetup", false);
+  s.phaseSwitch = prefs.getBool("phases", false);
   s.loadManagement = prefs.getBool("loadmgmt", false);
   for (int i = 0; i < 3; i++) {
     const uint8_t tile = prefs.getUChar(LP_TILE_KEYS[i], LP_TILE_DEFAULTS[i]);
     s.loadpointTile[i] = tile < LP_TILE_COUNT ? tile : LP_TILE_DEFAULTS[i];
   }
   s.solarViews = readSolarSettings(prefs);
+  s.loadpointOverview = overview::readEnabled(prefs);
   // Eigener, versionierter Schlüssel; ohne gespeicherten Wert bleiben alle Balken relativ.
   if (prefs.getBytesLength("pvpeaks1") == sizeof(s.solarPeaks))
     prefs.getBytes("pvpeaks1", s.solarPeaks, sizeof(s.solarPeaks));
@@ -69,15 +74,19 @@ void settings::save() {
   prefs.putUShort("decoyear", s.decoYear);
   prefs.putUShort("decooff", s.decoOffYear);
   prefs.putUChar("timeout", s.screenTimeoutMin);
+  prefs.putBool("chargeawake", s.keepScreenOnWhileCharging);
   prefs.putUInt(SCREEN_WINDOW_KEY, s.screenWindow.store());
   prefs.putBool("autoupd", s.autoUpdate);
   prefs.putBool("boost", s.boostButton);
   prefs.putUChar("bright", s.brightnessPct);
   prefs.putBool("vehsw", s.vehicleSwitch);
   prefs.putBool("limit", s.chargeLimit);
+  prefs.putBool("pinsetup", s.touchPinSetup);
+  prefs.putBool("phases", s.phaseSwitch);
   prefs.putBool("loadmgmt", s.loadManagement);
   for (int i = 0; i < 3; i++) prefs.putUChar(LP_TILE_KEYS[i], s.loadpointTile[i]);
   writeSolarSettings(prefs, s.solarViews);
+  overview::writeEnabled(prefs, s.loadpointOverview);
   prefs.putBytes("pvpeaks1", s.solarPeaks, sizeof(s.solarPeaks));
   prefs.putUInt("blhz", s.backlightHz);
   prefs.putString("name", s.hostname);
