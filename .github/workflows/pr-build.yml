@@ -63,6 +63,8 @@ jobs:
           "$build/screen-schedule"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/timezones.cpp src/timezones.cpp -o "$build/timezones"
           "$build/timezones"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/solar_hours.cpp src/timezones.cpp -o "$build/solar-hours"
+          "$build/solar-hours"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/season.cpp -o "$build/season"
           "$build/season"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/touch_pin.cpp -o "$build/touch-pin"

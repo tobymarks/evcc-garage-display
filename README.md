@@ -327,6 +327,8 @@ Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktione
 `/settings`.
 
 - **23.12.2026**
+  - Solarseite: Das Tagesdiagramm stimmt jetzt auch, wenn evcc in einer anderen Zeitzone läuft als das Display, z. B.
+    in Docker ohne gesetzte Zeitzone. An Tagen mit Zeitumstellung liegen Prognose und Erzeugung in derselben Stunde.
   - Zeitzone einstellbar: Unter `/settings` → „System“ gilt sie für Uhr, tägliches Einschalt-Zeitfenster und den
     Tag auf der Solarseite. Ab Werk bleibt es bei `Europe/Berlin` (#105, danke an @grandalos).
   - Neue Lastmanagementseite (ab Werk aus): zeigt die Stromkreise aus evcc mit Strom, Leistung und Limits, warnt ab
