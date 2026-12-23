@@ -473,6 +473,57 @@ static UiView denseLoadpoint() {
   return view;
 }
 
+// Nächstes Zeitfenster in der Statuszeile und Ladeziel neben dem Ladestand
+static void testChargeHints() {
+  lv_obj_t* screen = lv_screen_active();
+  const bool en = lang::get() == Lang::En;
+  auto shows = [&](const char* de, const char* english) { return visibleLabel(screen, en ? english : de, true) != nullptr; };
+  UiView v = denseLoadpoint();
+  v.co2Button = v.limitButton = false;
+  auto& s = v.state;
+  s.charging = false;
+  s.chargePower = 0;
+  s.smartCostIn = 7620;
+  ui::render(v);
+  assert(shows("Günstiger Strom in 2:07 h", "Cheap power in 2:07 h"));
+  assert(shows(ICON_CAR " Opel Grandland · 46 % → 80 %", ICON_CAR " Opel Grandland · 46% → 80%"));
+  s.smartCostCo2 = true;
+  ui::render(v);
+  assert(shows("CO2-armer Strom in 2:07 h", "Low-carbon power in 2:07 h"));
+  s.smartCostIn = 0;
+  s.smartCostActive = true;
+  ui::render(v);
+  assert(shows("CO2-armer Strom verfügbar", "Low-carbon power available"));
+  s.smartCostActive = false;
+  ui::render(v);
+  assert(shows("Wartet auf Sonnenüberschuss", "Waiting for solar surplus"));
+  // Die Sonne ist früher dran als der Tarif, und nur Smart wartet auf ihn
+  s.smartCostIn = 7620;
+  strcpy(s.pvAction, "enable");
+  s.pvRemaining = 45;
+  ui::render(v);
+  assert(shows("Genug Sonne", "Enough sun"));
+  s.pvAction[0] = 0;
+  s.mode = ChargeMode::Fast;
+  ui::render(v);
+  assert(!shows("CO2-armer Strom", "Low-carbon power"));
+  s.mode = ChargeMode::Smart;
+
+  // Auf der Taste steht das Limit schon; ein niedrigeres im Auto gilt und bleibt sichtbar
+  v.limitButton = true;
+  strcpy(s.vehicleTitle, "e-Up");
+  ui::render(v);
+  assert(shows("Limit 80", "Limit 80") && !shows(ICON_CAR " e-Up · 46 % →", ICON_CAR " e-Up · 46% →"));
+  s.vehicleLimitSoc = 70;
+  ui::render(v);
+  assert(shows(ICON_CAR " e-Up · 46 % → 70 %", ICON_CAR " e-Up · 46% → 70%"));
+  // Zu lang für beides: der Ladestand bleibt, das Ziel fällt weg
+  v.limitButton = false;
+  strcpy(s.vehicleTitle, "Volkswagen ID. Buzz lang");
+  ui::render(v);
+  assert(visibleLabel(screen, en ? ICON_CAR " Volkswagen ID. Buzz lang · 46%" : ICON_CAR " Volkswagen ID. Buzz lang · 46 %"));
+}
+
 static void testLoadpointLayout() {
   auto view = denseLoadpoint();
   auto& s = view.state;
@@ -990,6 +1041,7 @@ int main(int argc, char**) {
               ++phaseCalls; phasePage = page; phaseBefore = before; requestedPhases = value;
             });
   testStopHint(english);
+  testChargeHints();
   puts("Dense stop hint layout and passive touch tests passed");
   if (english) return 0;
   testEnergyFlowOrder();

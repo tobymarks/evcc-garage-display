@@ -5,6 +5,7 @@
 #include <stdarg.h>
 
 #include "config.h"
+#include "charge_hints.h"
 #include "deco.h"
 #include "fw_version.h"
 #include "icons.h"
@@ -1600,6 +1601,12 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     formatCountdown(tmp, sizeof(tmp), s.pvRemaining);
     color = t.solarText;
     snprintf(buf, len, tr("Genug Sonne – Start in %s"), tmp);
+  } else if (s.mode == ChargeMode::Smart && s.smartCostActive) {
+    snprintf(buf, len, s.smartCostCo2 ? tr("CO2-armer Strom verfügbar") : tr("Günstiger Strom verfügbar"));
+  } else if (s.mode == ChargeMode::Smart && s.smartCostIn > 0) {
+    // Wie evcc: der Beginn des Zeitfensters, keine Zusage, dass das Auto dann lädt
+    hints::formatWait(tmp, sizeof(tmp), s.smartCostIn);
+    snprintf(buf, len, s.smartCostCo2 ? tr("CO2-armer Strom in %s") : tr("Günstiger Strom in %s"), tmp);
   } else if (s.mode == ChargeMode::Smart) {
     snprintf(buf, len, tr("Wartet auf Sonnenüberschuss"));
   } else if (s.planActive || s.smartCostActive) {
@@ -2318,10 +2325,21 @@ void ui::render(const UiView& v) {
                         : canSelectVehicle      ? tr("Gastfahrzeug")
                                                 : "";
     int n = snprintf(buf, sizeof(buf), ICON_CAR "%s%s", title[0] ? " " : "", title);
-    if (!v.pendingVehicle && s.vehicleSoc > 0)
-      {
-      n += snprintf(buf + n, sizeof(buf) - n, "%s", title[0] ? " · " : " ");
-      snprintf(buf + n, sizeof(buf) - n, tr("%d %%"), (int)lroundf(s.vehicleSoc));
+    if (!v.pendingVehicle && s.vehicleSoc > 0) {
+      n = append(buf, sizeof(buf), n, "%s", title[0] ? " · " : " ");
+      n = append(buf, sizeof(buf), n, tr("%d %%"), (int)lroundf(s.vehicleSoc));
+      // "82 % → 90 %", solange das Ziel nicht schon daneben auf der Taste steht
+      const int target = v.pendingLimit >= 0 ? 0 : hints::targetSoc(s.vehicleSoc, s.limitSoc, s.vehicleLimitSoc);
+      const bool onButton = showLimitButton && !shared && s.socBased && target == (int)lroundf(s.limitSoc);
+      if (target && !onButton) {
+        const int before = n;
+        n = append(buf, sizeof(buf), n, " → ");
+        append(buf, sizeof(buf), n, tr("%d %%"), target);
+        // Lange Namen: lieber das Ziel weglassen als den Ladestand abschneiden
+        lv_point_t size;
+        lv_text_get_size(&size, buf, &font_22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (size.x > CONTENT_W - 24 - limitW) buf[before] = 0;
+      }
     }
     setVehicleText(buf, limitW);
   }
