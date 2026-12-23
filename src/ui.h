@@ -4,6 +4,8 @@
 #include "config.h"
 #include "loadpoint_overview.h"
 
+namespace touchpin { class Gate; }
+
 struct UiView {
   EvccState state;
   bool wifiConnected = false;
@@ -31,6 +33,7 @@ struct UiView {
   bool pendingCo2 = false;
   bool phasesButton = false;            // Phasenwahl in den Lade-Einstellungen (Einstellung)
   bool pendingPhases = false;
+  bool pinSetup = false;                // Titel antippen richtet eine Touch-PIN ein (Einstellung)
   // Auf der Solarseite liefert state nur die Hausdaten
   bool solar = false;
   uint8_t solarBig = 0;                 // Bausteine der Solarseite (Einstellung): SOLAR_BIG_…, SOLAR_MID_…, SOLAR_TILE_…
@@ -76,6 +79,9 @@ void render(const UiView& view);
 // Vollbild-Hinweis (WLAN-Einrichtung, Verbindungsaufbau, Update …)
 void showMessage(const char* icon, const char* title, const char* text);
 void showMain();
+void setTouchPin(touchpin::Gate* gate);
+void updateTouchPin();
+bool pinDialogOpen();
 // Antippen des Hinweisbildschirms (z. B. um die Einstellungen abzubrechen)
 void onMessageTap(Callback cb);
 // Überschuss in W, so gerechnet wie auf Ladepunkt- und Solarseite

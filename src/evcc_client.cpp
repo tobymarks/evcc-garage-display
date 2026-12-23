@@ -11,6 +11,7 @@
 #include "settings.h"
 
 static SemaphoreHandle_t lock;
+static bool (*allowTouchDispatch)(uint32_t);
 static uint8_t lpCount = 1;
 static uint8_t lpNumber[MAX_LOADPOINTS];  // Nummer in evcc, 1-basiert
 static EvccState shared[MAX_LOADPOINTS];
@@ -32,6 +33,7 @@ struct PhasesRequest {
 // Je Art und Ladepunkt nur der zuletzt angefragte Befehl
 struct Slot {
   uint32_t wantedId = 0;  // 0 = nichts zu tun
+  uint32_t session = 0;
   ChargeMode mode = ChargeMode::None;
   bool on = false;
   char vehicle[VEHICLE_NAME_LEN] = "";
@@ -405,7 +407,7 @@ static bool setLimit(uint8_t index, bool energy, float value) {
   return post(index, path) == HTTP_CODE_OK;
 }
 
-static bool setCo2(uint8_t index, Co2Request request) {
+static bool setCo2(uint8_t index, Co2Request request, uint32_t session) {
   // Derselbe Endpunkt setzt auch Preisgrenzen. Niemals auf Basis eines alten Zustands schreiben.
   if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
       millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS)
@@ -413,10 +415,11 @@ static bool setCo2(uint8_t index, Co2Request request) {
   const EvccState& s = shared[index];  // nur dieser Task schreibt shared
   char path[32];
   return co2::prepareWrite(path, sizeof(path), s.co2Limit, request.before, request.value) &&
+         allowTouchDispatch(session) &&  // die Abfrage kann bis nach der Sperre dauern
          post(index, path) == HTTP_CODE_OK;
 }
 
-static bool setPhases(uint8_t index, PhasesRequest request) {
+static bool setPhases(uint8_t index, PhasesRequest request, uint32_t session) {
   // Für genau diesen Ladepunkt Fähigkeit und unveränderte Einstellung erneut prüfen.
   if (millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS || !poll() ||
       millis() - request.requestedMs >= MODE_CONFIRM_TIMEOUT_MS)
@@ -424,6 +427,7 @@ static bool setPhases(uint8_t index, PhasesRequest request) {
   const EvccState& s = shared[index];  // nur dieser Task schreibt shared
   char path[16];
   return s.valid && phases::prepareWrite(path, sizeof(path), s.phaseSelection, request.before, request.value) &&
+         allowTouchDispatch(session) &&  // die Abfrage kann bis nach der Sperre dauern
          post(index, path) == HTTP_CODE_OK;
 }
 
@@ -436,6 +440,7 @@ static void task(void*) {
         Slot& slot = slots[c][i];
         xSemaphoreTake(lock, portMAX_DELAY);
         const uint32_t id = slot.wantedId;
+        const uint32_t session = slot.session;
         const ChargeMode mode = slot.mode;
         const bool on = slot.on;
         char vehicle[VEHICLE_NAME_LEN];
@@ -449,14 +454,14 @@ static void task(void*) {
         if (!id) continue;
 
         bool ok = false;
-        if (WiFi.status() == WL_CONNECTED) {
+        if (WiFi.status() == WL_CONNECTED && allowTouchDispatch(session)) {
           switch ((Command)c) {
             case Command::Mode: ok = setMode(i, mode); break;
             case Command::Boost: ok = setBoost(i, on); break;
             case Command::Vehicle: ok = setVehicle(i, vehicle); break;
             case Command::Limit: ok = setLimit(i, limitEnergy, limit); break;
-            case Command::Co2: ok = setCo2(i, co2); break;
-            case Command::Phases: ok = setPhases(i, phases); break;
+            case Command::Co2: ok = setCo2(i, co2, session); break;
+            case Command::Phases: ok = setPhases(i, phases, session); break;
             default: break;
           }
           lastPoll = 0;  // sofort neuen Zustand holen
@@ -482,7 +487,8 @@ static void task(void*) {
   }
 }
 
-void evcc::begin() {
+void evcc::begin(bool (*authorize)(uint32_t)) {
+  allowTouchDispatch = authorize;
   const Settings& s = settings::get();
   const String server = "http://" + s.evccHost + ":" + String(s.evccPort);
   serverUrl = server;
@@ -541,10 +547,12 @@ bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar) {
 }
 
 // Trägt den Befehl ein; der Aufrufer hat die Werte im Slot unter dem Lock gesetzt
-static uint32_t request(Command command, uint8_t index, void (*fill)(Slot&, const void*), const void* value) {
+static uint32_t request(Command command, uint8_t index, uint32_t session, void (*fill)(Slot&, const void*),
+                        const void* value) {
   if (index >= lpCount) return 0;
   xSemaphoreTake(lock, portMAX_DELAY);
   Slot& slot = slots[(int)command][index];
+  slot.session = session;
   fill(slot, value);
   if (++nextId == 0) nextId = 1;  // 0 heißt "nichts zu tun"
   const uint32_t id = slot.wantedId = nextId;
@@ -552,27 +560,27 @@ static uint32_t request(Command command, uint8_t index, void (*fill)(Slot&, cons
   return id;
 }
 
-uint32_t evcc::requestMode(uint8_t index, ChargeMode mode) {
-  return request(Command::Mode, index, [](Slot& s, const void* v) { s.mode = *(const ChargeMode*)v; }, &mode);
+uint32_t evcc::requestMode(uint8_t index, ChargeMode mode, uint32_t session) {
+  return request(Command::Mode, index, session, [](Slot& s, const void* v) { s.mode = *(const ChargeMode*)v; }, &mode);
 }
 
-uint32_t evcc::requestBoost(uint8_t index, bool on) {
-  return request(Command::Boost, index, [](Slot& s, const void* v) { s.on = *(const bool*)v; }, &on);
+uint32_t evcc::requestBoost(uint8_t index, bool on, uint32_t session) {
+  return request(Command::Boost, index, session, [](Slot& s, const void* v) { s.on = *(const bool*)v; }, &on);
 }
 
-uint32_t evcc::requestVehicle(uint8_t index, const char* name) {
+uint32_t evcc::requestVehicle(uint8_t index, const char* name, uint32_t session) {
   return request(
-      Command::Vehicle, index,
+      Command::Vehicle, index, session,
       [](Slot& s, const void* v) { strlcpy(s.vehicle, (const char*)v, sizeof(s.vehicle)); }, name ? name : "");
 }
 
-uint32_t evcc::requestLimit(uint8_t index, bool energy, float value) {
+uint32_t evcc::requestLimit(uint8_t index, bool energy, float value, uint32_t session) {
   struct Limit {
     bool energy;
     float value;
   } limit = {energy, value};
   return request(
-      Command::Limit, index,
+      Command::Limit, index, session,
       [](Slot& s, const void* v) {
         s.limitEnergy = ((const Limit*)v)->energy;
         s.limit = ((const Limit*)v)->value;
@@ -580,15 +588,15 @@ uint32_t evcc::requestLimit(uint8_t index, bool energy, float value) {
       &limit);
 }
 
-uint32_t evcc::requestCo2(uint8_t index, double before, int value) {
+uint32_t evcc::requestCo2(uint8_t index, double before, int value, uint32_t session) {
   const Co2Request change{before, value, millis()};
-  return request(Command::Co2, index, [](Slot& s, const void* v) { s.co2 = *static_cast<const Co2Request*>(v); },
+  return request(Command::Co2, index, session, [](Slot& s, const void* v) { s.co2 = *static_cast<const Co2Request*>(v); },
                  &change);
 }
 
-uint32_t evcc::requestPhases(uint8_t index, int before, int value) {
+uint32_t evcc::requestPhases(uint8_t index, int before, int value, uint32_t session) {
   const PhasesRequest change{before, value, millis()};
-  return request(Command::Phases, index,
+  return request(Command::Phases, index, session,
                  [](Slot& s, const void* v) { s.phases = *static_cast<const PhasesRequest*>(v); }, &change);
 }
 

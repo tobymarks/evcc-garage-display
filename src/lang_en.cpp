@@ -140,6 +140,24 @@ static const lang::Pair PAIRS[] = {
     {"WLAN-Verbindung wird aufgebaut", "Connecting to Wi-Fi"},
     {"Neue Firmware wird installiert …", "Installing new firmware …"},
     {"Version %s wird geladen und installiert …", "Downloading and installing version %s …"},
+    {"Touch-PIN erlauben", "Allow touch PIN"},
+    {"Danach am Display kurz auf den Titel tippen und eine PIN festlegen. Ablesen und Wischen gehen ohne PIN. "
+     "Eine vergessene PIN löscht nur das Zurücksetzen per USB.",
+     "Then tap the title on the display briefly and set a PIN. Reading and swiping work without it. "
+     "A forgotten PIN can only be cleared by a full USB reset."},
+    {"Touch-PIN einrichten", "Set up touch PIN"},
+    {"Touch-PIN bestätigen", "Confirm touch PIN"},
+    {"Touch-PIN ausschalten", "Turn off touch PIN"},
+    {"Touch entsperren", "Unlock touchscreen"},
+    {"Dieselbe PIN erneut eingeben.", "Enter the same PIN again."},
+    {"Die PINs stimmen nicht überein.", "The PINs do not match."},
+    {"6–10 Zeichen: 0–9, * und #", "6–10 characters: 0–9, * and #"},
+    {"PIN-Speicher nicht verfügbar.", "PIN storage unavailable."},
+    {"Falsche PIN. 5 Sekunden warten.", "Incorrect PIN. Wait 5 seconds."},
+    {"Bitte 5 Sekunden warten.", "Please wait 5 seconds."},
+    {"Vergessen? Nur USB-Reset löscht die PIN.", "If forgotten, only a full USB reset clears the PIN."},
+    {"PIN erneut eingeben, um die Sperre zu entfernen.", "Enter the PIN again to remove the lock."},
+    {"Löschen", "Delete"},
 
     // ---------- WLAN-Portal ----------
     {"evcc-Adresse", "evcc address"},
