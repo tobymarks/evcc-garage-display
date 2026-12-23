@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing";
+const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|cheap|lowco2|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing";
 
 preview::OverviewScene preview::overviewScene(const char* name) {
   if (!strcmp(name, "overview")) return OverviewScene::Reported;
@@ -136,6 +136,15 @@ bool preview::scene(const char* name, EvccState& p, bool& stale) {
     p.solarToday = 0;
   } else if (!strcmp(name, "waiting")) {
     p.mode = ChargeMode::Smart;
+  } else if (!strcmp(name, "cheap") || !strcmp(name, "lowco2")) {
+    // Abends: evcc kennt das nächste Zeitfenster unter der Preis- bzw. CO2-Grenze
+    p.mode = ChargeMode::Smart;
+    house(p, 0, 700, 400, 300);
+    p.solarToday = 0;
+    p.vehicleSoc = 62;
+    p.limitSoc = 90;
+    p.smartCostCo2 = !strcmp(name, "lowco2");
+    p.smartCostIn = 7620;
   } else if (!strcmp(name, "limit")) {
     p.mode = ChargeMode::Smart;
     p.vehicleSoc = 80;

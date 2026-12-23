@@ -5,6 +5,7 @@
 #include <WiFi.h>
 
 #include "config.h"
+#include "charge_hints.h"
 #include "co2_state.h"
 #include "loadpoint_overview.h"
 #include "phase_state.h"
@@ -116,6 +117,9 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.pvRemaining = (uint32_t)(lp["pvRemaining"] | 0.0f);
   s.planActive = lp["planActive"] | false;
   s.smartCostActive = lp["smartCostActive"] | false;
+  s.smartCostCo2 = !strcmp(root["smartCostType"] | "", "co2");
+  if (!s.smartCostActive)
+    s.smartCostIn = hints::secondsUntil(hints::parseTime(lp["smartCostNextStart"] | ""), time(nullptr));
   s.co2Limit = co2::parse(root, lp);
   s.hasBoost = lp["batteryBoost"].is<bool>();
   s.batteryBoost = lp["batteryBoost"] | false;
@@ -132,10 +136,8 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   if (root["fc"][0].is<float>()) s.solarToday = root["fc"][0].as<float>() * s.solarScale;
   if (root["fc"][1].is<float>()) s.solarTomorrow = root["fc"][1].as<float>() * s.solarScale;
   // Phasen, mit denen Smart startet: fest eingestellt oder bei Umschaltung (0 = automatisch) einphasig
-  const int phasesConfigured = lp["phasesConfigured"] | 0;
-  const int phases = phasesConfigured == 1 || phasesConfigured == 3 ? phasesConfigured
-                     : (lp["chargerPhases1p3p"] | false)              ? 1
-                                                                       : 3;
+  const int phases =
+      hints::startPhases(lp["phasesConfigured"] | 0, s.phasesActive, lp["chargerPhases1p3p"] | false);
   s.minChargePower = (lp["minCurrent"] | 0.0f) * 230.0f * phases;
 }
 
@@ -509,7 +511,7 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
            "{lps:[.loadpoints[%s]|if . then {title,mode,alwaysCharge,chargePower,charging,connected,chargedEnergy,"
            "chargeDuration,phasesActive,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
            "limitSoc:(.effectiveLimitSoc // .limitSoc),vehicleLimitSoc,limitEnergy,pvAction,pvRemaining,"
-           "planActive,smartCostActive,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
+           "planActive,smartCostActive,smartCostNextStart,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
            "chargerPhases1p3p,chargerSinglePhase,chargerFeatureHeating} + "
            "with_entries(select(.key==\"smartCostLimit\" or .key==\"optimizerControlled\")) else null end],"
            "smartCostType,smartCostAvailable,green:.greenShareLoadpoints,pv:.pvPower,home:.homePower,"

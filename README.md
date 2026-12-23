@@ -29,8 +29,8 @@ Diese README beschreibt Funktionen und Technik.
 | Bereich | Inhalt |
 | --- | --- |
 | Kopfzeile | Name des Ladepunkts, Uhrzeit, Ladestand des Hausakkus (sofern vorhanden), Warnsymbol bei WLAN-/evcc-Problemen |
-| Mitte | Angestecktes Fahrzeug mit Ladestand (antippen wechselt durch die in evcc angelegten Fahrzeuge und „Gastfahrzeug"), darunter die Ladeleistung in kW mit grünem Blitz beim Laden. Ohne Fahrzeug der aktuelle Sonnenüberschuss (was gerade in den Akku und ins Netz geht) mit Kacheln für Haus, Akku und Solarprognose (Rest heute, abends für morgen) – und ob der Überschuss für Smart reicht. Ohne PV-Anlage nur „Kein Fahrzeug" |
-| Statuszeile | z. B. „Lädt · 3-phasig", „Wartet auf Sonnenüberschuss", „Genug Sonne – Start in 0:45" |
+| Mitte | Angestecktes Fahrzeug mit Ladestand und, falls begrenzt, dem Ziel („82 % → 90 %“, das niedrigere Limit aus evcc und Auto; antippen wechselt durch die in evcc angelegten Fahrzeuge und „Gastfahrzeug"), darunter die Ladeleistung in kW mit grünem Blitz beim Laden. Ohne Fahrzeug der aktuelle Sonnenüberschuss (was gerade in den Akku und ins Netz geht) mit Kacheln für Haus, Akku und Solarprognose (Rest heute, abends für morgen) – und ob der Überschuss für Smart reicht. Ohne PV-Anlage nur „Kein Fahrzeug" |
+| Statuszeile | z. B. „Lädt · 3-phasig", „Wartet auf Sonnenüberschuss", „Günstiger Strom in 2:07 h", „Genug Sonne – Start in 0:45" |
 | Balken | Energiefluss wie in evcc, die Werte stehen im Balken: Netzbezug (grau), Sonne (grün), Hausakku entlädt (dunkelgrün), Einspeisung (gelb). Beim Laden steht der Sonnenanteil der Ladung in der Statuszeile. Ohne Netzleistung in evcc nur Sonnen- und Netzanteil der Ladeleistung |
 | Kacheln | Ab Werk geladene Energie, Dauer und durchschnittlicher Sonnenanteil der Sitzung. Unter `/settings` → „Ladepunktseite“ → „Kacheln bei angestecktem Fahrzeug“ lässt sich jede Position belegen oder ausblenden. Die Kachel „Fahrzeug-Ladestand“ zeigt den Ladestand des angesteckten Autos auch bei eingeblendetem Ladelimit und vor Ladebeginn. Bei Heizgeräten zeigt sie die Temperatur, bei fehlendem Wert einen Strich. |
 | Unten | Modustasten Smart · Langsam · Schnell, jeweils mit kurzer Beschreibung |
@@ -284,7 +284,7 @@ Im Heimnetz unter `http://evcc-garage.local:8080`:
 | --- | --- |
 | `/settings` | Einstellungen ändern (wie im Portal, ohne WLAN) |
 | `/screenshot.bmp` | aktueller Bildschirminhalt |
-| `/preview?s=charging\|solar\|fast\|nocar\|nocarlow\|nocarfull\|night\|waiting\|start\|off\|stale&dark=0\|1` | zeigt 60 s lang einen Beispielzustand ([src/preview.cpp](src/preview.cpp)), die Solarseite mit `pv`, `pvmulti`, `pvnight`, `pvsummer` oder mit den echten Daten `pvlive` (`&cfg=1,2,0,9,2` zeigt sie mit anderen Bausteinen: große Zahl, Diagramm, drei Kacheln – die Nummern wie in [src/config.h](src/config.h)); `&title=…` setzt dazu einen anderen Namen in die Kopfzeile; `&deco=1` zeigt die saisonale Deko auch außerhalb der Weihnachtszeit (ein ladender Zustand startet den Rentierschlitten), `&deco=0` blendet sie aus, `&ask=1` zeigt dazu den Weihnachtsgruß (die Antwort gilt nur für die Vorschau); `/preview` ohne Parameter beendet |
+| `/preview?s=charging\|solar\|fast\|nocar\|nocarlow\|nocarfull\|night\|waiting\|cheap\|lowco2\|start\|off\|stale&dark=0\|1` | zeigt 60 s lang einen Beispielzustand ([src/preview.cpp](src/preview.cpp)), die Solarseite mit `pv`, `pvmulti`, `pvnight`, `pvsummer` oder mit den echten Daten `pvlive` (`&cfg=1,2,0,9,2` zeigt sie mit anderen Bausteinen: große Zahl, Diagramm, drei Kacheln – die Nummern wie in [src/config.h](src/config.h)); `&title=…` setzt dazu einen anderen Namen in die Kopfzeile; `&deco=1` zeigt die saisonale Deko auch außerhalb der Weihnachtszeit (ein ladender Zustand startet den Rentierschlitten), `&deco=0` blendet sie aus, `&ask=1` zeigt dazu den Weihnachtsgruß (die Antwort gilt nur für die Vorschau); `/preview` ohne Parameter beendet |
 | `/update` | Firmware-Version und Stand der automatischen Updates, auch Installationen, nach denen die neue Version nicht lief; `?check=1` prüft sofort, `?install=1` installiert eine gefundene neue Version sofort |
 | `/diag` | Diagnose, auch als Knopf „Diagnose herunterladen“ auf der Einstellungsseite (`/diag?download=1` liefert sie als Datei zum Anhängen an ein Issue; ohne Passwörter, WLAN-Namen, Adressen, Standort und Namen von Ladepunkten oder Fahrzeugen): Laufzeit, Neustartgrund, Zustand des Bildschirms, Flash-Baustein, freier Speicher und Stack des evcc-Tasks, Zustand beider Firmware-Plätze (und ob der Inhalt des anderen startfähig ist), die letzten acht Starts (Firmware, Platz, Grund), zurückgerollte und nicht gestartete Updates, der letzte gespeicherte Absturz, dazu Chip, Touch-Controller, Einstellungen, evcc-Version und was evcc je Ladepunkt liefert |
 | `/wake`, `/sleep` | Bildschirm an- bzw. ausschalten, siehe „Bildschirm von außen schalten" |
@@ -300,6 +300,11 @@ Screenshots der Website in `site/img`. Braucht clang und einmal `pio run`.
 Bestehende Displays zeigen nach einem Update dasselbe wie vorher; neue Funktionen sind Schalter unter
 `/settings`.
 
+- **23.12.2026**
+  - Wartet das Auto im Modus Smart, nennt die Statuszeile den Beginn des nächsten Zeitfensters unter der in evcc
+    gesetzten Grenze: „Günstiger Strom in 2:07 h“ (#112), bei einem CO₂-Tarif „CO2-armer Strom in 2:07 h“ (#115).
+  - Neben dem Ladestand steht das geltende Ladelimit, z. B. „82 % → 90 %“ (#130).
+  - Ohne Auto rechnet „Smart startet ab …“ mit zwei Phasen, wenn evcc für das zugeordnete Fahrzeug zwei meldet.
 - **04.12.2026**
   - Weihnachtszeit auf dem Display: Vom 1. Advent bis 27. Dezember schneit es leise hinter den Inhalten, oben
     hängt eine bunte Lichterkette (beim Laden als Lauflicht), Blitz und Sonne tragen Mütze, und beim Ladestart

@@ -51,6 +51,8 @@ struct EvccState {
   uint32_t pvRemaining = 0;   // s
   bool planActive = false;
   bool smartCostActive = false;
+  bool smartCostCo2 = false;  // die Grenze gilt für CO2 statt für den Preis
+  uint32_t smartCostIn = 0;   // s bis zum nächsten Zeitfenster unter der Grenze laut evcc (0 = keins bekannt)
   co2::Limit co2Limit;       // g/kWh, -1 = nicht gesetzt; 0 ist ein gültiger Wert
   bool hasBoost = false;      // evcc kennt Battery Boost
   bool batteryBoost = false;  // Hausakku hilft im Modus Smart beim Laden
