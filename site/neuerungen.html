@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Neuerungen – evcc-Garagendisplay</title>
+    <meta
+      name="description"
+      content="Neue Funktionen und behobene Fehler in der Firmware des evcc-Garagendisplays, nach Datum geordnet."
+    />
+    <meta name="theme-color" content="#010322" />
+    <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="help">
+    <header class="help-head">
+      <nav class="nav wrap" aria-label="Hauptnavigation">
+        <a class="brand" href="./">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M20 4h12l-6 16h10L18 44l4-18H12z" /></svg>
+          Garagendisplay
+        </a>
+        <div class="nav-links">
+          <a href="./#installieren">Installieren</a>
+          <a class="keep" href="hilfe.html">Hilfe</a>
+          <a class="gh" href="https://github.com/tobymarks/evcc-garage-display">GitHub</a>
+        </div>
+      </nav>
+      <div class="wrap help-intro news-intro">
+        <h1>Was ist neu?</h1>
+        <p class="lead">
+          Neue Versionen <a href="hilfe.html#wie-updates">installiert das Display selbst</a>. Welche bei dir läuft, steht
+          auf der Einstellungsseite unter „Firmware“. Sie beginnt mit einem Datum: Alles, was hier darüber steht, ist
+          seitdem dazugekommen.
+        </p>
+        <p class="news-current" id="news-current" hidden>Aktuelle Version: <code></code></p>
+        <nav class="news-jump" aria-label="Monate">
+          <a href="#dezember-2026">Dezember</a>
+          <a href="#november-2026">November</a>
+          <a href="#oktober-2026">Oktober</a>
+        </nav>
+      </div>
+    </header>
+
+    <!--
+      Neuer Eintrag: <article class="news"> oben in den Monat einfügen (neuer Monat: eigene <section> und Link in .news-jump).
+      id und <time> sind das Datum der Firmware-Version (scripts/version.py), damit man die eigene Version wiederfindet.
+      Nur, was man am Display oder beim Installieren bemerkt. Bilder: tools/sim/render.sh (Zustände siehe src/preview.cpp).
+    -->
+    <main class="wrap news-main">
+      <section class="news-month" aria-labelledby="dezember-2026">
+        <h2 id="dezember-2026">Dezember 2026</h2>
+
+        <article class="news" id="2026-12-24">
+          <a class="news-date" href="#2026-12-24"><time datetime="2026-12-24">24. Dezember</time></a>
+          <div class="news-text">
+            <h3>Ladeplan und Preisgrenze am Display einstellen</h3>
+            <ul>
+              <li><b>Ladeplan:</b> Lege am Display fest, wann du losfährst und wie voll das Auto dann sein soll. Die Statuszeile zeigt den Plan und warnt, wenn die Zeit nicht reicht. Am Display gehen einmalige Pläne für die nächsten 24&nbsp;Stunden, wiederkehrende richtest du weiter in evcc ein. Einschalten unter „Ladepunktseite“.</li>
+              <li><b>Preisgrenze:</b> Hast du in evcc einen dynamischen Stromtarif, öffnet im Modus Smart das Zahnrad neben dem Fahrzeug die Lade-Einstellungen. Dort kannst du die Preisgrenze für diesen Ladepunkt setzen, ändern und entfernen. Smart lädt dann auch aus dem Netz, solange der Strom höchstens so viel kostet.</li>
+            </ul>
+          </div>
+          <div class="news-shots">
+            <div class="unit"><img src="img/neu-preisgrenze.png" width="480" height="480" loading="lazy" alt="Einstellung der Preisgrenze: 19,0 ct/kWh, darunter Tasten in Schritten von 10, 1 und 0,1 Cent" /></div>
+          </div>
+        </article>
+
+        <article class="news" id="2026-12-23">
+          <a class="news-date" href="#2026-12-23"><time datetime="2026-12-23">23. Dezember</time></a>
+          <div class="news-text">
+            <h3>Günstige Zeitfenster, Lastmanagement und Touch&#8209;PIN</h3>
+            <ul>
+              <li><b>Nächstes günstiges Zeitfenster:</b> Wartet das Auto im Modus Smart, nennt die Statuszeile den Beginn, zum Beispiel „Günstiger Strom in 2:07&nbsp;h“. Mit einem CO₂-Tarif steht dort „CO2-armer Strom in 2:07&nbsp;h“.</li>
+              <li><b>Ladeziel:</b> Neben dem Ladestand steht das geltende Ladelimit, zum Beispiel „62&nbsp;% → 90&nbsp;%“.</li>
+              <li><b>Lastmanagement:</b> Eine eigene Wischseite zeigt die Stromkreise aus evcc mit Strom, Leistung und Limits. Ab 95&nbsp;% werden die Werte orange, über dem Limit rot. Einschalten unter „Lastmanagement“. Danke an <a href="https://github.com/Brinkmann1">@Brinkmann1</a>!</li>
+              <li><b>Netzpreis als Kachel:</b> Unter „Solarseite einrichten“ lässt sich der <a href="hilfe.html#netzpreis">aktuelle Netzstrompreis</a> auswählen.</li>
+              <li><b>Zwei Solarseiten im Wechsel:</b> Das Display wechselt auf Wunsch selbst, nach Erzeugung oder alle 15, 30 oder 60 Sekunden. Einstellen unter „Solarseite“.</li>
+              <li><b>Phasenwahl:</b> Auto, 1-phasig oder 3-phasig über das Zahnrad am Ladepunkt wählen, wenn deine Wallbox selbst umschalten kann. Einschalten unter „Ladepunktseite“.</li>
+              <li><b>Touch&#8209;PIN:</b> Mit PIN lässt sich am Ladepunkt nichts mehr aus Versehen verstellen. Ablesen und Wischen gehen weiter ohne. Zuerst „Touch&#8209;PIN erlauben“ unter „System“ einschalten, dann am Display kurz auf den Titel tippen.</li>
+              <li><b>Zeitzone:</b> Unter „System“ einstellbar, ab Werk bleibt es bei Europe/Berlin. Danke an <a href="https://github.com/grandalos">@grandalos</a>!</li>
+              <li><b>Behoben:</b> Das Tagesdiagramm der Solarseite stimmt auch, wenn evcc in einer anderen Zeitzone läuft als das Display, etwa in Docker ohne gesetzte Zeitzone.</li>
+            </ul>
+          </div>
+          <div class="news-shots">
+            <div class="unit"><img src="img/neu-guenstiger-strom.png" width="480" height="480" loading="lazy" alt="Display im Modus Smart: „Günstiger Strom in 2:07 h“, Fahrzeug bei 62 %, Ziel 90 %" /></div>
+            <div class="unit"><img src="img/neu-lastmanagement.png" width="480" height="480" loading="lazy" alt="Lastmanagementseite mit den Stromkreisen Haus, Garage und Wallbox und ihrer Auslastung" /></div>
+          </div>
+        </article>
+
+        <article class="news" id="2026-12-22">
+          <a class="news-date" href="#2026-12-22"><time datetime="2026-12-22">22. Dezember</time></a>
+          <div class="news-text">
+            <h3>Keine flackernden Striche mehr am linken Rand</h3>
+            <ul>
+              <li><b>Behoben:</b> Am linken Bildrand konnten Striche flackern, bis das Display neu gestartet wurde. Die Ursache lag im Bildtreiber von Espressif, eine neuere Fassung behebt sie.</li>
+              <li><b>Übersicht für zwei Ladepunkte:</b> Hast du genau zwei eingetragen, zeigt eine zusätzliche Seite beide zusammen. Einschalten unter „Ladepunktseite“.</li>
+              <li><b>Bildschirm beim Laden:</b> Er darf jetzt auch während einer Ladung ausgehen. Dazu unter „Bildschirm“ den Schalter „Bildschirm beim Laden eingeschaltet lassen“ ausschalten. Danke an <a href="https://github.com/grandalos">@grandalos</a>!</li>
+              <li><b>Ladestopp:</b> Über den Modustasten steht jetzt der Hinweis „Zum Stoppen 3&nbsp;s halten“.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-12-14">
+          <a class="news-date" href="#2026-12-14"><time datetime="2026-12-14">14. Dezember</time></a>
+          <div class="news-text">
+            <h3>Zweite Solarseite</h3>
+            <p>Zur Solarseite kannst du eine zweite dazuschalten und mit eigener großer Zahl, eigenem Diagramm und eigenen Kacheln einrichten. Sie folgt beim Wischen direkt auf die erste. Einschalten unter „Solarseite“.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-12-13">
+          <a class="news-date" href="#2026-12-13"><time datetime="2026-12-13">13. Dezember</time></a>
+          <div class="news-text">
+            <h3>Helligkeit per Hausautomation</h3>
+            <p>Home Assistant oder ioBroker können die Helligkeit über <code>/backlight?pct=30</code> ändern. Der Wert gilt bis zum nächsten Neustart, danach wieder die gespeicherte Helligkeit.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-12-04">
+          <a class="news-date" href="#2026-12-04"><time datetime="2026-12-04">4. Dezember</time></a>
+          <div class="news-text">
+            <h3>Frohe Weihnachten!</h3>
+            <ul>
+              <li>Vom 1. Advent bis zum 27. Dezember fällt hinter den Inhalten leise Schnee, und oben hängt eine bunte Lichterkette. Beim Laden wird sie zum Lauflicht, und zum Ladestart fliegt ein Rentierschlitten durchs Bild.</li>
+              <li>Tippst du beim Laden auf die Leistung, siehst du sie ein paar Sekunden lang in Rentierstärken.</li>
+              <li>Beim ersten Kontakt fragt das Display, ob die Deko bleiben soll. Dauerhaft <a href="hilfe.html#deko">abschalten</a> lässt sie sich unter „Bildschirm“.</li>
+            </ul>
+          </div>
+          <div class="news-shots">
+            <div class="unit"><img src="img/neu-weihnachten.png" width="480" height="480" loading="lazy" alt="Ladeansicht mit Lichterkette, Schnee, Rentierschlitten und Weihnachtsmütze auf dem Blitz" /></div>
+          </div>
+        </article>
+
+        <article class="news" id="2026-12-02">
+          <a class="news-date" href="#2026-12-02"><time datetime="2026-12-02">2. Dezember</time></a>
+          <div class="news-text">
+            <h3>Mehr Platz neben dem Fahrzeug</h3>
+            <ul>
+              <li>Mit CO₂-Tarif stehen Ladelimit und CO₂-Grenze gemeinsam hinter dem Zahnrad neben dem Fahrzeug. Ohne CO₂-Tarif tippst du das Ladelimit weiter direkt an.</li>
+              <li>Auf der Solarseite sitzt die Beschriftung mittig über der Leistungszahl.</li>
+            </ul>
+          </div>
+        </article>
+      </section>
+      <section class="news-month" aria-labelledby="november-2026">
+        <h2 id="november-2026">November 2026</h2>
+
+        <article class="news" id="2026-11-30">
+          <a class="news-date" href="#2026-11-30"><time datetime="2026-11-30">30. November</time></a>
+          <div class="news-text">
+            <h3>Laden stoppen mit den Modustasten</h3>
+            <p>Smart, Langsam oder Schnell drei Sekunden halten stoppt das Laden. Kurzes Antippen wählt den Modus und gibt das Laden wieder frei. Die eigene Stopptaste entfällt, dadurch bleibt mehr Platz für die Kacheln.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-28">
+          <a class="news-date" href="#2026-11-28"><time datetime="2026-11-28">28. November</time></a>
+          <div class="news-text">
+            <h3>Energiebalken in der Reihenfolge von evcc</h3>
+            <p>Der Balken zeigt jetzt wie evcc zuerst Sonne, dann Hausakku, Netzbezug und Einspeisung.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-26">
+          <a class="news-date" href="#2026-11-26"><time datetime="2026-11-26">26. November</time></a>
+          <div class="news-text">
+            <h3>Laden stoppen, CO₂-Grenze und feste Bildschirmzeiten</h3>
+            <ul>
+              <li><b>Laden stoppen:</b> Das geht jetzt direkt am Display.</li>
+              <li><b>CO₂-Grenze:</b> Mit einem CO₂-Tarif in evcc lässt sie sich im Modus Smart am Ladepunkt einstellen.</li>
+              <li><b>Tägliches Einschalt-Zeitfenster:</b> Der Bildschirm bleibt zum Beispiel von 8 bis 22 Uhr an. Einschalten unter „Bildschirm“.</li>
+              <li><b>PV-Nennleistung:</b> Trägst du auf der Solarseite für jede Anlage die kWp ein, zeigen die Balken, wie stark jede gerade ausgelastet ist.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-22">
+          <a class="news-date" href="#2026-11-22"><time datetime="2026-11-22">22. November</time></a>
+          <div class="news-text">
+            <h3>Startseite und Kacheln frei wählen</h3>
+            <ul>
+              <li><b>Startseite:</b> Sie ist unabhängig von der Wischreihenfolge wählbar. Zwei Displays können dieselben Ladepunkte zeigen und mit verschiedenen beginnen.</li>
+              <li><b>Kacheln am Ladepunkt:</b> Alle drei lassen sich einzeln belegen oder ausblenden, neu ist der <a href="hilfe.html#fahrzeug-limit">Ladestand des Fahrzeugs</a>.</li>
+              <li><b>Updates:</b> Fehlt bei der Update-Prüfung das WLAN, holt das Display sie nach.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-20">
+          <a class="news-date" href="#2026-11-20"><time datetime="2026-11-20">20. November</time></a>
+          <div class="news-text">
+            <h3>Ruhigere Anzeige</h3>
+            <ul>
+              <li><b>Behoben:</b> Ist die Solarseite die Startseite und geht der Bildschirm nie aus, bleibt die Seite stehen, zu der du gewischt hast.</li>
+              <li>Uhrzeit und Ladestand des Hausakkus springen beim Wechsel der Ziffern nicht mehr hin und her.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-18">
+          <a class="news-date" href="#2026-11-18"><time datetime="2026-11-18">18. November</time></a>
+          <div class="news-text">
+            <h3>Einstellungen bleiben bei der USB-Installation erhalten</h3>
+            <ul>
+              <li><b>USB-Installer:</b> Ohne Haken bei „Erase device“ bleiben WLAN und Einstellungen jetzt wirklich erhalten.</li>
+              <li><b>Behoben:</b> Nach dem Start beginnt das Display immer auf der ersten Seite, auch wenn an einem anderen Ladepunkt ein Auto steckt.</li>
+              <li><b>Behoben:</b> Nach der WLAN-Einrichtung geht der Bildschirm nicht mehr sofort aus.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-16">
+          <a class="news-date" href="#2026-11-16"><time datetime="2026-11-16">16. November</time></a>
+          <div class="news-text">
+            <h3>Display auf Englisch</h3>
+            <ul>
+              <li><b>Sprache:</b> Display und Einstellungen gibt es auch auf Englisch. <a href="hilfe.html#sprache">Umschalten</a> unter „System“.</li>
+              <li><b>Name im Heimnetz:</b> <a href="hilfe.html#mehrere-displays">Mehrere Displays</a> bekommen je einen eigenen Namen, zum Beispiel <code>evcc-kueche.local</code>.</li>
+              <li><b>Behoben:</b> Die Update-Prüfung konnte nach längerer Laufzeit mit „HTTP -1“ fehlschlagen, weil der Speicher knapp wurde.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-15">
+          <a class="news-date" href="#2026-11-15"><time datetime="2026-11-15">15. November</time></a>
+          <div class="news-text">
+            <h3>Solarseite selbst zusammenstellen</h3>
+            <ul>
+              <li><b>Solarseite einrichten:</b> Große Zahl, Diagramm und drei Kacheln wählst du aus festen Bausteinen. Eine Vorschau zeigt das Ergebnis sofort.</li>
+              <li><b>Einstellungsseite:</b> Übersichtlicher gegliedert, „Speichern“ bleibt immer sichtbar, und oben steht, ob das Display evcc erreicht.</li>
+              <li><b>Helligkeit:</b> Bleibt dein Display unter 90&nbsp;% dunkel, hilft der Schalter <a href="hilfe.html#helligkeit-dunkel">„Dimmen mit langsamer Taktung“</a>.</li>
+              <li><b>Behoben:</b> Abends zeigt die Solarseite nur noch „Heute“ und „Morgen“ statt einer missverständlichen Prognose für den ganzen Tag.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-14">
+          <a class="news-date" href="#2026-11-14"><time datetime="2026-11-14">14. November</time></a>
+          <div class="news-text">
+            <h3>Zuverlässigere automatische Updates</h3>
+            <ul>
+              <li><b>Behoben:</b> Nach einem automatischen Update lief auf manchen Displays wieder die alte Firmware. Hängt deins noch fest, hilft das <a href="hilfe.html#update-von-hand">Update von Hand</a>.</li>
+              <li><b>Jetzt aktualisieren:</b> Ein Knopf auf der Einstellungsseite sucht sofort nach einer neuen Version und installiert sie.</li>
+              <li><b>Solarseite:</b> Sie kann Startseite sein und statt der Erzeugung den Überschuss groß zeigen.</li>
+              <li><b>Prognose:</b> Passt evcc die Vorhersage an die echte Erzeugung an, rechnet das Display genauso.</li>
+              <li><b>Diagnose:</b> Zum <a href="hilfe.html#fehler-melden">Melden von Fehlern</a> gibt es sie als Datei, ohne Passwörter, Adressen und Standort.</li>
+              <li><b>Behoben:</b> Lange Ladepunktnamen laufen nicht mehr unter die Akku-Anzeige.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-13">
+          <a class="news-date" href="#2026-11-13"><time datetime="2026-11-13">13. November</time></a>
+          <div class="news-text">
+            <h3>Die Solarseite ist da</h3>
+            <ul>
+              <li><b>Solarseite:</b> Eine zusätzliche Seite zeigt die aktuelle Erzeugung, den Tag je Stunde, den Ertrag und die Prognose. <a href="hilfe.html#solarseite">So richtest du sie ein</a>.</li>
+              <li><b>Bildschirm von außen schalten:</b> <code>/wake</code> und <code>/sleep</code> schalten ihn etwa per <a href="hilfe.html#bewegungsmelder">Bewegungsmelder</a>.</li>
+              <li><b>Updates:</b> Startet eine neue Version nicht, versucht das Display es nur noch dreimal und danach höchstens einmal am Tag.</li>
+            </ul>
+          </div>
+          <div class="news-shots">
+            <div class="unit"><img src="img/neu-solarseite.png" width="480" height="480" loading="lazy" alt="Solarseite: 18,6 kW Erzeugung, darunter der Tagesverlauf und Kacheln für heute, Rest und morgen" /></div>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-12">
+          <a class="news-date" href="#2026-11-12"><time datetime="2026-11-12">12. November</time></a>
+          <div class="news-text">
+            <h3>Ladelimit am Display einstellen</h3>
+            <ul>
+              <li><b>Ladelimit:</b> Es steht neben dem Fahrzeug, Antippen öffnet die Auswahl. Kennt evcc den Ladestand nicht, begrenzt es die Energie in kWh. Einschalten unter „Ladepunktseite“.</li>
+              <li><b>Einstellungen:</b> Die meisten Änderungen wirken sofort, ohne Neustart. Ein <a href="hilfe.html#passwort">Passwort</a> ist möglich.</li>
+              <li><b>Behoben:</b> Die Fahrzeugzeile zeigte teils nur „…“.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-11">
+          <a class="news-date" href="#2026-11-11"><time datetime="2026-11-11">11. November</time></a>
+          <div class="news-text">
+            <h3>Fahrzeug wechseln</h3>
+            <p>Ein Tipp auf die Fahrzeugzeile wechselt durch die in evcc angelegten Fahrzeuge und „Gastfahrzeug“. Praktisch, wenn evcc dein Auto nicht erkannt hat.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-09">
+          <a class="news-date" href="#2026-11-09"><time datetime="2026-11-09">9. November</time></a>
+          <div class="news-text">
+            <h3>Stabileres WLAN</h3>
+            <ul>
+              <li>Bricht das WLAN ab, stellt das Display die Verbindung aktiv wieder her.</li>
+              <li><b>Behoben:</b> Akkuanteil, Vorrang des Hausakkus und Energiebalken werden richtig angezeigt.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-06">
+          <a class="news-date" href="#2026-11-06"><time datetime="2026-11-06">6. November</time></a>
+          <div class="news-text">
+            <h3>Energiebalken wie in evcc</h3>
+            <ul>
+              <li><b>Energiebalken:</b> Ein Balken zeigt Sonne, Hausakku, Netzbezug und Einspeisung mit ihren Werten.</li>
+              <li><b>Solarprognose:</b> Ohne Fahrzeug zeigt eine Kachel, was heute noch kommt, abends die Prognose für morgen.</li>
+              <li><b>Helligkeit:</b> In Schritten von 10&nbsp;% einstellbar.</li>
+              <li><b>Wärmepumpe und Heizstab:</b> <a href="hilfe.html#waermepumpe">Heizgeräte</a> zeigen die Temperatur statt eines Ladestands.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-03">
+          <a class="news-date" href="#2026-11-03"><time datetime="2026-11-03">3. November</time></a>
+          <div class="news-text">
+            <h3>Battery Boost</h3>
+            <p>Im Modus Smart schaltet ein Tipp auf die Akku-Anzeige den Hausakku dazu. Einschalten unter „Ladepunktseite“.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-02">
+          <a class="news-date" href="#2026-11-02"><time datetime="2026-11-02">2. November</time></a>
+          <div class="news-text">
+            <h3>„Ladelimit erreicht“</h3>
+            <p>Ist das Auto am Limit, sagt das Display das jetzt, statt „Wartet auf Sonnenüberschuss“ anzuzeigen.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-11-01">
+          <a class="news-date" href="#2026-11-01"><time datetime="2026-11-01">1. November</time></a>
+          <div class="news-text">
+            <h3>Wohin geht der Überschuss?</h3>
+            <p>Ohne Fahrzeug zeigt ein Balken, wie viel Sonnenstrom in den Hausakku und wie viel ins Netz geht.</p>
+          </div>
+        </article>
+      </section>
+      <section class="news-month" aria-labelledby="oktober-2026">
+        <h2 id="oktober-2026">Oktober 2026</h2>
+
+        <article class="news" id="2026-10-27">
+          <a class="news-date" href="#2026-10-27"><time datetime="2026-10-27">27. Oktober</time></a>
+          <div class="news-text">
+            <h3>Einstellungen im Browser</h3>
+            <ul>
+              <li>Die Einstellungen öffnest du im Heimnetz unter <code>evcc-garage.local:8080</code>, ohne das Einrichtungs-WLAN.</li>
+              <li>Der Ladestand von Auto und Hausakku ist immer zu sehen.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-10-26">
+          <a class="news-date" href="#2026-10-26"><time datetime="2026-10-26">26. Oktober</time></a>
+          <div class="news-text">
+            <h3>Mehrere Ladepunkte</h3>
+            <ul>
+              <li>Trage bis zu sechs <a href="hilfe.html#mehrere-ladepunkte">Ladepunkte</a> ein und wische zwischen ihnen. Steckt jemand ein Auto an, springt das Display zum passenden Ladepunkt.</li>
+              <li><b>Behoben:</b> Bei gedrehtem Display trafen Berührungen die falsche Stelle.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="news" id="2026-10-16">
+          <a class="news-date" href="#2026-10-16"><time datetime="2026-10-16">16. Oktober</time></a>
+          <div class="news-text">
+            <h3>Mehr zu sehen ohne Auto</h3>
+            <p>Ohne Fahrzeug stehen Sonne, Haus und Hausakku immer auf dem Display, auch nachts.</p>
+          </div>
+        </article>
+
+        <article class="news" id="2026-10-15">
+          <a class="news-date" href="#2026-10-15"><time datetime="2026-10-15">15. Oktober</time></a>
+          <div class="news-text">
+            <h3>Automatische Updates und Browser-Installer</h3>
+            <ul>
+              <li>Die Firmware lässt sich direkt im Browser installieren. Neue Versionen holt sich das Display danach selbst.</li>
+              <li>Neues Design nach dem Vorbild von evcc, mit den Tasten Smart, Langsam und Schnell.</li>
+            </ul>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap">
+        <p>
+          <a href="./">Startseite</a> · <a href="hilfe.html">Hilfe</a> · MIT-Lizenz ·
+          <a href="https://github.com/tobymarks/evcc-garage-display">github.com/tobymarks/evcc-garage-display</a> ·
+          <a href="https://buymeacoffee.com/tobymarks" target="_blank" rel="noopener">Kaffee spendieren</a>
+        </p>
+        <p class="small">Kein offizielles evcc-Projekt. Die Bilder zeigen die echte Oberfläche mit Beispieldaten.</p>
+      </div>
+    </footer>
+
+    <script>
+      // Veröffentlichte Version aus dem Manifest anzeigen
+      fetch("firmware/manifest.json")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((m) => {
+          if (!m?.version) return;
+          const line = document.getElementById("news-current");
+          line.querySelector("code").textContent = m.version;
+          line.hidden = false;
+        })
+        .catch(() => {});
+    </script>
+  </body>
+</html>

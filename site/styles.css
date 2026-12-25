@@ -1888,3 +1888,151 @@ esp-web-install-button {
   font-weight: 600;
   text-underline-offset: 4px;
 }
+
+/* ---------- Neuerungen (neuerungen.html) ---------- */
+
+.news-intro .lead {
+  margin-bottom: 24px;
+}
+
+.news-current {
+  margin: 0 0 24px;
+  font-size: 15px;
+  color: var(--muted-dark);
+}
+
+.news-current code {
+  background: var(--navy-box);
+  color: var(--white);
+}
+
+.news-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.news-jump a {
+  padding: 8px 18px;
+  border: 1px solid var(--navy-line);
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s;
+}
+
+.news-jump a:hover {
+  border-color: var(--green);
+}
+
+.news-main {
+  padding-bottom: 110px;
+}
+
+.news-month {
+  padding-top: 72px;
+}
+
+.news-month > h2 {
+  font-size: clamp(28px, 3.2vw, 38px);
+  margin-bottom: 28px;
+}
+
+/* Datum | Text | Bilder; ohne Bilder bleibt die dritte Spalte frei, damit die Zeilen gleich lang sind */
+.news {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) 260px;
+  gap: 16px 40px;
+  padding: 32px 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.news-date {
+  justify-self: start;
+  align-self: start;
+  padding-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.news-date:hover {
+  text-decoration: underline;
+}
+
+.news:target .news-date {
+  color: var(--green-text);
+}
+
+.news h3 {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.news-text p,
+.news-text ul {
+  margin: 14px 0 0;
+}
+
+.news-text ul {
+  display: grid;
+  gap: 10px;
+  padding-left: 1.2em;
+}
+
+.news-text li::marker {
+  color: var(--muted);
+}
+
+.news-text b {
+  font-weight: 700;
+}
+
+.news-text a {
+  color: var(--green-text);
+}
+
+.news-text code {
+  background: var(--white);
+}
+
+.news-shots {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+}
+
+.news-shots .unit {
+  box-shadow:
+    inset 0 0 0 1.5px #5d606c,
+    0 10px 20px -10px rgb(1 3 34 / 0.45);
+}
+
+.news-shots img {
+  position: absolute;
+  inset: 7.4%;
+  width: 85.2%;
+}
+
+@media (max-width: 900px) {
+  .news {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .news-shots {
+    grid-template-columns: repeat(2, minmax(0, 260px));
+    gap: 16px;
+    margin-top: 8px;
+  }
+
+  .news-shots .unit:only-child {
+    grid-column: 1 / -1;
+    width: min(260px, 100%);
+  }
+
+  .news-month {
+    padding-top: 56px;
+  }
+}
