@@ -92,6 +92,7 @@ static char vehicleTargetName[MAX_LOADPOINTS][VEHICLE_NAME_LEN];
 static char vehicleTargetTitle[MAX_LOADPOINTS][32];
 static float limitTarget[MAX_LOADPOINTS];
 static int co2Target[MAX_LOADPOINTS];
+static chargeplan::Plan planTarget[MAX_LOADPOINTS];
 static int priceTarget[MAX_LOADPOINTS];  // Tausendstel der Hauptwährung oder pricelimit::NONE
 static int phaseTarget[MAX_LOADPOINTS];
 static bool limitTargetEnergy[MAX_LOADPOINTS];  // Limit in kWh statt in Prozent
@@ -208,6 +209,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!touchPinSetup.isEmpty()) s.touchPinSetup = touchPinSetup.toInt() != 0;
   const String phaseSwitch = value("phases");
   if (!phaseSwitch.isEmpty()) s.phaseSwitch = phaseSwitch.toInt() != 0;
+  const String chargePlan = value("plan");
+  if (!chargePlan.isEmpty()) s.chargePlan = chargePlan.toInt() != 0;
   for (int i = 0; i < 3; i++) {
     const String tile = value(LP_TILE_KEYS[i]);
     if (tile.length() == 1 && tile[0] >= '0' && tile[0] < '0' + LP_TILE_COUNT)
@@ -505,6 +508,27 @@ static void onPriceSelected(const pricelimit::Limit& before, int milli) {
     return;
   priceTarget[current] = milli;
   startPending(Command::Price, current, evcc::requestPrice(current, before, milli, touchLock->generation()));
+}
+
+static void onPlanSelected(const chargeplan::Plan& before, const chargeplan::Plan& target) {
+  if (!touchLock->allows(millis())) return;
+  lastActivity = millis();
+  const EvccState& st = states[current];
+  if (!settings::get().chargePlan || previewActive() || overviewShown || loadManagementShown ||
+      solarShown != SolarView::None || !st.valid || !timeValid() || millis() - st.updatedMs > STALE_AFTER_MS ||
+      pending(Command::Mode, current).active || pending(Command::Vehicle, current).active ||
+      pending(Command::Plan, current).active || !st.plan.supported || !chargeplan::same(st.plan, before) ||
+      chargeplan::same(before, target))
+    return;
+  if (target.time) {  // beim nächsten Mal vorschlagen
+    Settings& s = settings::get();
+    s.planMinute = chargeplan::minuteOfDay(target.time, timezones::offsetSeconds);
+    (target.soc ? s.planSoc : s.planEnergy) = (uint8_t)lroundf(target.goal);
+    settings::savePlan();
+  }
+  planTarget[current] = target;
+  startPending(Command::Plan, current,
+               evcc::requestPlan(current, before, target, st.vehicleName, touchLock->generation()));
 }
 
 static void onPhasesSelected(uint8_t index, int before, int value) {
@@ -814,6 +838,9 @@ static void updateState() {
     if ((e = checkPending(Command::Price, i, pricelimit::confirmed(st.priceLimit, priceTarget[i]),
                           TR_KEY("Preisgrenze nicht bestätigt"), TR_KEY("Preisgrenze nicht bestätigt"))))
       error = e;
+    if ((e = checkPending(Command::Plan, i, chargeplan::confirmed(st.plan, planTarget[i]),
+                          TR_KEY("Ladeplan nicht bestätigt"), TR_KEY("Ladeplan nicht bestätigt"))))
+      error = e;
     if ((e = checkPending(Command::Phases, i, phases::matches(st.phaseSelection, phaseTarget[i]),
                           TR_KEY("Phasenwahl nicht bestätigt"), TR_KEY("Phasenwahl nicht bestätigt"))))
       error = e;
@@ -953,6 +980,12 @@ static void updateState() {
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
     v.priceButton = !preview;
     v.pendingPrice = !preview && pending(Command::Price, current).active;
+    v.planButton = !preview && settings::get().chargePlan;
+    v.pendingPlan = !preview && pending(Command::Plan, current).active;
+    v.planMinute = settings::get().planMinute;
+    v.planSoc = settings::get().planSoc;
+    v.planEnergy = settings::get().planEnergy;
+    v.now = timeValid() ? time(nullptr) : 0;
     v.phasesButton = !preview && settings::get().phaseSwitch;
     v.pinSetup = !preview && settings::get().touchPinSetup;
     v.pendingPhases = !preview && pending(Command::Phases, current).active;
@@ -1318,9 +1351,9 @@ static String diagDetails() {
            st.screenTimeoutMin ? "" : " (immer an)");
   s += buf;
   snprintf(buf, sizeof(buf),
-           "Battery Boost %s, Fahrzeugwechsel %s, Ladelimit %s, Phasenwahl %s, Solarseite %s (Bausteine %u/%u/%u-%u-%u, Position %d, Wechsel %u), "
+           "Battery Boost %s, Fahrzeugwechsel %s, Ladelimit %s, Phasenwahl %s, Ladeplan %s, Solarseite %s (Bausteine %u/%u/%u-%u-%u, Position %d, Wechsel %u), "
            "Passwort gesetzt %s, Standort gesetzt %s, Sprache %s, eigener Name im Heimnetz %s\n",
-           yesNo(st.boostButton), yesNo(st.vehicleSwitch), yesNo(st.chargeLimit), yesNo(st.phaseSwitch), yesNo(st.solarViews.enabled),
+           yesNo(st.boostButton), yesNo(st.vehicleSwitch), yesNo(st.chargeLimit), yesNo(st.phaseSwitch), yesNo(st.chargePlan), yesNo(st.solarViews.enabled),
            st.solarViews.primary.big, st.solarViews.primary.mid, st.solarViews.primary.tile[0],
            st.solarViews.primary.tile[1], st.solarViews.primary.tile[2], pageOrder().solarPosition() + 1,
            (unsigned)st.solarViews.switching(),
@@ -1698,6 +1731,8 @@ static void handleSettings() {
   h += toggle("phases", s.phaseSwitch, tr("Phasenwahl"),
               tr("Auto, 1-phasig oder 3-phasig über das Zahnrad am Ladepunkt wählen. Nur bei Wallboxen, die selbst "
                  "umschalten; das Ladelimit liegt dann auch dort."));
+  h += toggle("plan", s.chargePlan, tr("Ladeplan"),
+              tr("Abfahrt und Ladeziel über das Zahnrad am Ladepunkt einstellen; das Ladelimit liegt dann auch dort."));
   h += toggle("boost", s.boostButton, "Battery Boost",
               tr("Im Modus Smart die Akku-Anzeige antippen, um den Hausakku dazuzuschalten."));
   h += String("<details><summary>") + tr("Kacheln bei angestecktem Fahrzeug") + "</summary>";
@@ -2367,7 +2402,7 @@ void setup() {
   lastActivity = millis();
 
   ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected,
-            onPhasesSelected, onPriceSelected);
+            onPhasesSelected, onPriceSelected, onPlanSelected);
   ui::onMessageTap(closeSettings);
   ui::onDecoAnswer(onDecoAnswer);
   ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), tr("WLAN-Verbindung wird aufgebaut"));

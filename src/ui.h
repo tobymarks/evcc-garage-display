@@ -35,6 +35,12 @@ struct UiView {
   bool pendingPrice = false;
   bool phasesButton = false;            // Phasenwahl in den Lade-Einstellungen (Einstellung)
   bool pendingPhases = false;
+  bool planButton = false;              // Ladeplan in den Lade-Einstellungen und in der Statuszeile (Einstellung)
+  bool pendingPlan = false;
+  uint16_t planMinute = chargeplan::DEFAULT_MINUTE;  // Vorschlag für einen neuen Plan
+  uint8_t planSoc = chargeplan::DEFAULT_SOC;
+  uint8_t planEnergy = chargeplan::DEFAULT_ENERGY;
+  int64_t now = 0;                      // Unixzeit, 0 = Uhrzeit unbekannt
   bool pinSetup = false;                // Titel antippen richtet eine Touch-PIN ein (Einstellung)
   // Auf der Solarseite liefert state nur die Hausdaten
   bool solar = false;
@@ -57,11 +63,14 @@ using LimitCallback = void (*)(bool energy, float value);
 using Co2Callback = void (*)(double before, int value);
 // Preisgrenze gespeichert: Tausendstel der Hauptwährung oder pricelimit::NONE
 using PriceCallback = void (*)(const pricelimit::Limit& before, int milli);
+// Ladeplan gespeichert; target.time = 0 entfernt ihn
+using PlanCallback = void (*)(const chargeplan::Plan& before, const chargeplan::Plan& target);
 using PhasesCallback = void (*)(uint8_t loadpoint, int before, int value);
 
 void begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSwipe, Callback onBoost = nullptr,
            Callback onVehicle = nullptr, LimitCallback onLimit = nullptr, Co2Callback onCo2 = nullptr,
-           PhasesCallback onPhases = nullptr, PriceCallback onPrice = nullptr);
+           PhasesCallback onPhases = nullptr, PriceCallback onPrice = nullptr,
+           PlanCallback onPlan = nullptr);
 // Auswahl des Ladelimits öffnen bzw. schließen (öffnet sich sonst per Antippen des Limits)
 void showLimitPicker(bool show);
 void setNight(bool night);

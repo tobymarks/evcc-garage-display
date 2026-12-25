@@ -30,6 +30,9 @@ struct Settings {
   bool chargeLimit;          // Ladelimit neben der Fahrzeugzeile anzeigen und per Antippen einstellen
   bool touchPinSetup;        // Touch-PIN am Display einrichten erlauben; eine gesetzte PIN gilt unabhängig davon
   bool phaseSwitch;          // Phasenwahl (Auto/1P/3P) in den Lade-Einstellungen am Display
+  bool chargePlan;           // Ladeplan (Abfahrt und Ladeziel) in den Lade-Einstellungen am Display
+  uint16_t planMinute;       // zuletzt am Display gespeicherter Plan als Vorschlag: Abfahrt in Minuten seit Mitternacht
+  uint8_t planSoc, planEnergy;  // … und Ladeziel in Prozent bzw. kWh
   bool loadManagement;       // Stromkreise aus dem evcc-Lastmanagement als eigene Seite anzeigen
   uint8_t loadpointTile[3];  // Kacheln bei angestecktem Fahrzeug, von links nach rechts
   SolarSettings solarViews;
@@ -51,5 +54,7 @@ String cleanHostname(const String& text);
 // {1, 3} → "1,3"
 String loadpointsText(const Settings& s);
 void save();
+// Nur den zuletzt eingestellten Ladeplan sichern
+void savePlan();
 Settings& get();
 }  // namespace settings

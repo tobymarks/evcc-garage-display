@@ -3,6 +3,7 @@
 #include <Preferences.h>
 
 #include "board.h"
+#include "charge_plan.h"
 #include "config.h"
 #include "lang.h"
 #include "loadpoint_overview.h"
@@ -35,6 +36,12 @@ void settings::load() {
   s.chargeLimit = prefs.getBool("limit", false);
   s.touchPinSetup = prefs.getBool("pinsetup", false);
   s.phaseSwitch = prefs.getBool("phases", false);
+  s.chargePlan = prefs.getBool("plan", false);
+  s.planMinute = prefs.getUShort("planmin", chargeplan::DEFAULT_MINUTE);
+  if (s.planMinute >= 24 * 60) s.planMinute = chargeplan::DEFAULT_MINUTE;
+  s.planSoc = constrain(prefs.getUChar("plansoc", chargeplan::DEFAULT_SOC), chargeplan::MIN_SOC, chargeplan::MAX_SOC);
+  s.planEnergy =
+      constrain(prefs.getUChar("plankwh", chargeplan::DEFAULT_ENERGY), chargeplan::MIN_ENERGY, chargeplan::MAX_ENERGY);
   s.loadManagement = prefs.getBool("loadmgmt", false);
   for (int i = 0; i < 3; i++) {
     const uint8_t tile = prefs.getUChar(LP_TILE_KEYS[i], LP_TILE_DEFAULTS[i]);
@@ -86,6 +93,7 @@ void settings::save() {
   prefs.putBool("limit", s.chargeLimit);
   prefs.putBool("pinsetup", s.touchPinSetup);
   prefs.putBool("phases", s.phaseSwitch);
+  prefs.putBool("plan", s.chargePlan);
   prefs.putBool("loadmgmt", s.loadManagement);
   for (int i = 0; i < 3; i++) prefs.putUChar(LP_TILE_KEYS[i], s.loadpointTile[i]);
   writeSolarSettings(prefs, s.solarViews);
@@ -96,6 +104,14 @@ void settings::save() {
   prefs.putString("pw", s.password);
   prefs.putUChar("lang", s.language);
   prefs.putString("timezone", s.timeZone->name);
+  prefs.end();
+}
+
+void settings::savePlan() {
+  prefs.begin("evcc", false);
+  prefs.putUShort("planmin", s.planMinute);
+  prefs.putUChar("plansoc", s.planSoc);
+  prefs.putUChar("plankwh", s.planEnergy);
   prefs.end();
 }
 
