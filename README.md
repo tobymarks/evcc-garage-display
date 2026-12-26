@@ -13,7 +13,9 @@ und schaltet zwischen **Smart**, **Langsam** und **Schnell** um.
 [English quick start](https://tobymarks.github.io/evcc-garage-display/quickstart.html)
 
 Hardware: Guition ESP32-4848S040C – ESP32-S3, 4" IPS 480×480 (ST7701S), kapazitiver Touch (GT911),
-Strom per USB-C. Bezugsquelle, die ich genutzt habe: [AliExpress](https://de.aliexpress.com/item/1005012911942193.html).
+Strom per USB-C. Bei [AliExpress](https://s.click.aliexpress.com/e/_c4tUb9hq) die Variante „One way relay“ wählen.
+
+**Werbung · Affiliate-Link** – Wenn du darüber bestellst, erhalte ich eine Provision.
 
 Der frühere Stand für das 2,8"-„Cheap Yellow Display" liegt im Git-Tag `cyd-final`.
 

@@ -618,6 +618,10 @@ figcaption {
     order: -2;
   }
 
+  .top .affiliate {
+    order: -1;
+  }
+
   .top .cta {
     order: -1;
     margin-top: 22px;
