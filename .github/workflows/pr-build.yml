@@ -65,6 +65,8 @@ jobs:
           "$build/grid-price"
           c++ -std=c++11 -Isrc tests/screen_schedule.cpp -o "$build/screen-schedule"
           "$build/screen-schedule"
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/update_schedule.cpp -o "$build/update-schedule"
+          "$build/update-schedule"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/timezones.cpp src/timezones.cpp -o "$build/timezones"
           "$build/timezones"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/solar_hours.cpp src/timezones.cpp -o "$build/solar-hours"

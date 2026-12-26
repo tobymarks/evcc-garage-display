@@ -188,6 +188,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   }
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
   s.autoUpdate = value("autoupd").toInt() != 0;
+  const String updateDaily = value("updaily");
+  if (!updateDaily.isEmpty()) s.dailyUpdateCheck = updateDaily == "1";
   const String chargeAwake = value("chargeawake");
   if (!chargeAwake.isEmpty()) s.keepScreenOnWhileCharging = chargeAwake.toInt() != 0;
   // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
@@ -1910,10 +1912,6 @@ static void handleSettings() {
   if (!s.password.isEmpty())
     h += String("<label class=\"check\"><input type=\"checkbox\" name=\"pwclear\" value=\"1\">") + tr("Passwort entfernen") +
          "</label>";
-  // Die Leiste bleibt am unteren Rand stehen, solange das Formular zu sehen ist
-  h += String("<div class=\"bar\"><small id=\"dirty\" hidden>") + tr("Ungespeicherte Änderungen") +
-       " · <a href=\"#\" id=\"undo\">" + tr("Verwerfen") + "</a></small><button>" + tr("Speichern") + "</button></div></form>";
-
   h += "<h2>Firmware</h2><p class=\"hint\">" +
        fmt(tr("Installiert ist Version %s. Beim Aktualisieren startet das Display neu, eine laufende Ladung läuft weiter."),
            "<span id=\"fwv\">" FW_VERSION "</span>") +
@@ -1922,6 +1920,11 @@ static void handleSettings() {
        fmt(tr("Bleibt das Display auf einer alten Version stehen, hilft die %sAnleitung für Updates von Hand%s."),
            "<a href=\"" PROJECT_URL "hilfe.html#update-von-hand\" target=\"_blank\" rel=\"noopener\">", "</a>") +
        "</p>";
+  h += toggle("updaily", s.dailyUpdateCheck, tr("Nur alle 24 Stunden nach Updates suchen"),
+              tr("Ohne diese Einstellung sucht das Display alle 6 Stunden. Die erste Suche nach dem Start und die manuelle Suche bleiben gleich."));
+  // Die Leiste bleibt am unteren Rand stehen, solange das Formular zu sehen ist
+  h += String("<div class=\"bar\"><small id=\"dirty\" hidden>") + tr("Ungespeicherte Änderungen") +
+       " · <a href=\"#\" id=\"undo\">" + tr("Verwerfen") + "</a></small><button>" + tr("Speichern") + "</button></div></form>";
   h += String("<h2>") + tr("Diagnose") + "</h2><p class=\"hint\">" +
        fmt(tr("Für die Fehlersuche. Die Datei enthält keine Passwörter, WLAN-Namen, Netzwerkadressen, Standorte oder "
               "Namen von Ladepunkten und Fahrzeugen und kann so an ein %sIssue auf GitHub%s angehängt werden."),
