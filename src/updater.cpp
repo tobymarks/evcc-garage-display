@@ -13,6 +13,7 @@
 #include "config.h"
 #include "fw_version.h"
 #include "settings.h"
+#include "update_schedule.h"
 
 // Stammzertifikate aus ESP-IDF, damit die Verbindung zu GitHub geprüft wird
 extern const uint8_t crtBundleStart[] asm("_binary_x509_crt_bundle_start");
@@ -32,7 +33,7 @@ static String binUrl;
 static String binMd5;
 static int binSize = 0;
 static char lastResult[80] = "noch nicht geprüft";
-static uint32_t nextCheck = UPDATE_FIRST_CHECK_MS;
+static updater::CheckSchedule checkSchedule;
 static bool forceInstall = false;
 static bool confirmed = false;
 static bool restartPending = false;  // Update installiert, das Display startet gleich neu
@@ -233,20 +234,20 @@ updater::Event updater::loop(bool idle) {
       return Event::Done;
     }
     available[0] = '\0';  // erst nach der nächsten Prüfung erneut versuchen
-    nextCheck = millis() + UPDATE_CHECK_INTERVAL_MS;
+    checkSchedule.afterAttempt(millis());
     return Event::Failed;
   }
   if (busy || restartPending || WiFi.status() != WL_CONNECTED) return Event::None;
 
-  if ((int32_t)(millis() - nextCheck) >= 0) {
+  if (checkSchedule.due(millis(), settings::get().dailyUpdateCheck)) {
     if (!taskHandle) {
       createTask();
       if (!taskHandle) {
-        nextCheck = millis() + UPDATE_FIRST_CHECK_MS;
+        checkSchedule.retrySoon(millis());
         return Event::None;
       }
     }
-    nextCheck = millis() + UPDATE_CHECK_INTERVAL_MS;
+    checkSchedule.afterAttempt(millis());
     start(Job::Check);
     return Event::None;
   }
@@ -262,7 +263,7 @@ updater::Event updater::loop(bool idle) {
   return Event::None;
 }
 
-void updater::checkNow() { nextCheck = millis(); }
+void updater::checkNow() { checkSchedule.checkNow(); }
 
 bool updater::working() { return busy; }
 
