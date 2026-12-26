@@ -16,6 +16,7 @@ Hardware: Guition ESP32-4848S040C – ESP32-S3, 4" IPS 480×480 (ST7701S), kapaz
 Strom per USB-C. Bei [AliExpress](https://s.click.aliexpress.com/e/_c4tUb9hq) die Variante „One way relay“ wählen.
 
 **Werbung · Affiliate-Link** – Wenn du darüber bestellst, erhalte ich eine Provision.
+[Direktlink ohne Affiliate-Tracking](https://de.aliexpress.com/item/1005007822574424.html)
 
 Der frühere Stand für das 2,8"-„Cheap Yellow Display" liegt im Git-Tag `cyd-final`.
 
