@@ -24,6 +24,7 @@ struct Settings {
   bool keepScreenOnWhileCharging;
   screen::Window screenWindow;
   bool autoUpdate;           // neue Firmware selbst installieren
+  bool dailyUpdateCheck;     // Firmware alle 24 statt alle 6 Stunden prüfen
   bool boostButton;          // Akku-Anzeige oben schaltet im Modus Smart Battery Boost
   uint8_t brightnessPct;     // Helligkeit 10–100 %
   bool vehicleSwitch;        // Fahrzeugzeile antippen wechselt das Fahrzeug

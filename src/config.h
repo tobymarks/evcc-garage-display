@@ -42,6 +42,7 @@
 #define UPDATE_BASE_URL PROJECT_URL "firmware/"
 #define UPDATE_FIRST_CHECK_MS (2 * 60000UL)     // erste Prüfung nach dem Start
 #define UPDATE_CHECK_INTERVAL_MS (6 * 3600000UL)
+#define UPDATE_DAILY_CHECK_INTERVAL_MS (24 * 3600000UL)
 #define UPDATE_IDLE_MS (10 * 60000UL)           // installiert erst, wenn so lange niemand bedient und nicht geladen wird
 #define UPDATE_CONFIRM_MS 60000                 // läuft die neue Firmware so lange und hat WLAN, gilt sie als gut (sonst zurück zur alten)
 #define UPDATE_FAST_ATTEMPTS 3                  // so oft wird eine Version direkt nacheinander installiert, wenn sie danach nicht läuft

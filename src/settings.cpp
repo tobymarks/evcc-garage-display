@@ -30,6 +30,7 @@ void settings::load() {
   s.keepScreenOnWhileCharging = prefs.getBool("chargeawake", true);
   s.screenWindow = screen::Window::fromStored(prefs.getUInt(SCREEN_WINDOW_KEY, 0));
   s.autoUpdate = prefs.getBool("autoupd", DEFAULT_AUTO_UPDATE);
+  s.dailyUpdateCheck = prefs.getBool("updaily", false);
   s.boostButton = prefs.getBool("boost", false);
   s.brightnessPct = prefs.getUChar("bright", DEFAULT_BRIGHTNESS_PCT);
   s.vehicleSwitch = prefs.getBool("vehsw", true);
@@ -87,6 +88,7 @@ void settings::save() {
   prefs.putBool("chargeawake", s.keepScreenOnWhileCharging);
   prefs.putUInt(SCREEN_WINDOW_KEY, s.screenWindow.store());
   prefs.putBool("autoupd", s.autoUpdate);
+  prefs.putBool("updaily", s.dailyUpdateCheck);
   prefs.putBool("boost", s.boostButton);
   prefs.putUChar("bright", s.brightnessPct);
   prefs.putBool("vehsw", s.vehicleSwitch);
