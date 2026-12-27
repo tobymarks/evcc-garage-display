@@ -802,6 +802,99 @@ static void testFixedSessionTiles(bool english) {
   ui::setNight(false);
 }
 
+static void testSessionTilePreview(bool english) {
+  auto* root = lv_screen_active();
+  auto energy = [&] { return visibleLabel(root, english ? "CHARGED" : "GELADEN"); };
+  auto soc = [&] { return visibleLabel(root, english ? "CAR SOC" : "AUTO-AKKU"); };
+  auto duration = [&] { return visibleLabel(root, english ? "DURATION" : "DAUER"); };
+  auto card = [](lv_obj_t* label) {
+    assert(label);
+    return lv_obj_get_parent(label);
+  };
+  for (bool night : {false, true}) {
+    ui::setNight(night);
+    UiView live;
+    live.wifiConnected = live.state.valid = live.state.connected = true;
+    live.stale = false;
+    live.state.vehicleSoc = 62;
+    live.loadpointTile[2] = LP_TILE_SOC;
+    strcpy(live.state.title, "Live");
+    preview::Session session;
+    EvccState fixture;
+    bool stale = true;
+    const uint32_t start = UINT32_MAX - 100;  // timeout spans the millis() rollover
+    auto render = [&](uint32_t now) {
+      UiView v = live;
+      if (session.active(now)) {
+        v.state = fixture;
+        v.stale = stale;
+        v.readOnly = true;
+      }
+      session.applySessionTiles(now, v);
+      ui::render(v);
+      lv_obj_update_layout(root);
+    };
+    auto show = [&](const char* name) {
+      bool fixedTiles = false;
+      assert(preview::scene(name, fixture, stale, &fixedTiles) && "E57 synthetic scene must exist");
+      session.begin(start, preview::OverviewScene::None, fixedTiles);
+      render(start);
+    };
+    auto assertLive = [&] {
+      assert(visibleLabel(root, "Live") && !energy() && !duration());
+      assert(visibleLabel(card(soc()), english ? "62%" : "62 %"));
+    };
+    render(start);
+    assertLive();
+    show("e57waiting");
+    assert(energy() && soc() && duration() && "E57 preview must override only this view's tile layout");
+    const auto left = boundsOf(card(energy())), center = boundsOf(card(soc())), right = boundsOf(card(duration()));
+    assert(left.x2 < center.x1 && center.x2 < right.x1);
+    assert(visibleLabel(card(energy()), "–") && visibleLabel(card(duration()), "–"));
+    assert(visibleLabel(card(soc()), english ? "79%" : "79 %"));
+    const int commands = selectionCount;
+    aimAt(visibleLabel(root, english ? "Fast" : "Schnell"));
+    touch(true, 3200);
+    touch(false, 100);
+    assert(selectionCount == commands);
+
+    auto assertPositions = [&] {
+      assert(boundsOf(card(energy())).x1 == left.x1);
+      assert(boundsOf(card(soc())).x1 == center.x1);
+      assert(boundsOf(card(duration())).x1 == right.x1);
+    };
+    show("e57started");
+    assertPositions();
+    assert(visibleLabel(card(energy()), english ? "0.0 kWh" : "0,0 kWh"));
+    assert(visibleLabel(card(duration()), "0:00 h"));
+    show("e57paused");
+    assertPositions();
+    assert(visibleLabel(card(energy()), english ? "2.4 kWh" : "2,4 kWh"));
+    assert(visibleLabel(card(duration()), "0:15 h"));
+    show("e57unplugged");
+    assert(!energy() && !duration() && !soc());
+    assert(visibleLabel(root, english ? "HOME" : "HAUS"));
+
+    show("e57waiting");
+    render(start + PREVIEW_DURATION_MS - 1);
+    assertPositions();
+    assert(session.expired(start + PREVIEW_DURATION_MS));
+    render(start + PREVIEW_DURATION_MS);
+    assertLive();
+    show("e57waiting");
+    session.end();  // same operation as explicit /preview reset
+    render(start);
+    assertLive();
+    show("e57waiting");
+    show("waiting");  // changing to a regular preview must also drop the override
+    assert(soc() && !energy() && !duration());
+    bool fixedTiles = true;
+    assert(!preview::scene("e57unknown", fixture, stale, &fixedTiles) && !fixedTiles);
+  }
+  ui::setNight(false);
+  puts("E57 synthetic preview layout, read-only touch, reset and timeout tests passed");
+}
+
 // Nächstes Zeitfenster in der Statuszeile und Ladeziel neben dem Ladestand
 static void testGridPriceTile() {
   lv_obj_t* screen = lv_screen_active();
@@ -1662,6 +1755,7 @@ int main(int argc, char**) {
   testChargeHints();
   testGridPriceTile();
   testFixedSessionTiles(english);
+  testSessionTilePreview(english);
   puts("Dense stop hint layout and passive touch tests passed");
   if (english) return 0;
   testEnergyFlowOrder();

@@ -4,7 +4,15 @@
 #include <math.h>
 #include <string.h>
 
-const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|cheap|lowco2|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing";
+const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|cheap|lowco2|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing|e57waiting|e57started|e57paused|e57unplugged";
+
+void preview::Session::applySessionTiles(uint32_t now, UiView& view) const {
+  if (!view.readOnly || !fixedTiles_ || !active(now)) return;
+  view.fixedSessionTiles = true;
+  view.loadpointTile[0] = LP_TILE_ENERGY;
+  view.loadpointTile[1] = LP_TILE_SOC;
+  view.loadpointTile[2] = LP_TILE_DURATION;
+}
 
 preview::OverviewScene preview::overviewScene(const char* name) {
   if (!strcmp(name, "overview")) return OverviewScene::Reported;
@@ -50,7 +58,8 @@ static void house(EvccState& p, float pv, float home, float battery, float grid)
   p.solarTomorrow = 8200;
 }
 
-bool preview::scene(const char* name, EvccState& p, bool& stale) {
+bool preview::scene(const char* name, EvccState& p, bool& stale, bool* fixedTiles) {
+  if (fixedTiles) *fixedTiles = false;
   p = EvccState();
   p.valid = true;
   strncpy(p.title, "Garage", sizeof(p.title) - 1);
@@ -136,6 +145,31 @@ bool preview::scene(const char* name, EvccState& p, bool& stale) {
     p.solarToday = 0;
   } else if (!strcmp(name, "waiting")) {
     p.mode = ChargeMode::Smart;
+  } else if (!strncmp(name, "e57", 3)) {
+    // Testfirmware: lokale Beispiele, ohne Änderung an Einstellungen oder evcc.
+    const bool waiting = !strcmp(name, "e57waiting");
+    const bool started = !strcmp(name, "e57started");
+    const bool paused = !strcmp(name, "e57paused");
+    const bool unplugged = !strcmp(name, "e57unplugged");
+    if (!(waiting || started || paused || unplugged)) return false;
+    if (fixedTiles) *fixedTiles = true;
+    strcpy(p.title, "E57 (Vorschau)");
+    p.mode = ChargeMode::Smart;
+    p.vehicleSoc = unplugged ? 0 : 79;
+    p.connected = !unplugged;
+    p.charging = started;
+    if (waiting) p.smartCostIn = 67 * 60;
+    if (started) {
+      p.chargePower = 4140;
+      p.phasesActive = 1;
+      house(p, 6200, 900, -1160, 0);
+    }
+    if (paused) {
+      p.chargedEnergy = 2400;
+      p.chargeDuration = 900;
+    }
+    if (started || paused) p.sessionTileFields = EvccState::SessionEnergy | EvccState::SessionDuration;
+    return true;
   } else if (!strcmp(name, "cheap") || !strcmp(name, "lowco2")) {
     // Abends: evcc kennt das nächste Zeitfenster unter der Preis- bzw. CO2-Grenze
     p.mode = ChargeMode::Smart;
