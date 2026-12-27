@@ -137,6 +137,7 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   s.greenShare = root["green"] | -1.0f;
   s.vehicleSoc = lp["vehicleSoc"] | 0.0f;
   s.limitSoc = lp["limitSoc"] | 0.0f;
+  s.explicitLimitSoc100 = (lp["sessionLimitSoc"] | 0.0) == 100.0;
   s.vehicleLimitSoc = lp["vehicleLimitSoc"] | 0.0f;
   s.limitEnergy = lp["limitEnergy"] | 0.0f;
   strlcpy(s.vehicleName, lp["vehicleName"] | "", sizeof(s.vehicleName));
@@ -581,7 +582,7 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
            "chargeDuration,phasesActive,sessionEnergy,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
            "limitSoc:(.effectiveLimitSoc // .limitSoc),vehicleLimitSoc,limitEnergy,pvAction,pvRemaining,"
            "planActive,planTime,planEnergy,planOverrun,effectivePlanTime,effectivePlanSoc,smartCostActive,smartCostNextStart,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
-           "chargerPhases1p3p,chargerSinglePhase,chargerFeatureHeating} + "
+           "chargerPhases1p3p,chargerSinglePhase,chargerFeatureHeating,sessionLimitSoc:.limitSoc} + "
            "with_entries(select(.key==\"smartCostLimit\" or .key==\"optimizerControlled\")) else null end],"
            "smartCostType,smartCostAvailable,green:.greenShareLoadpoints,pv:.pvPower,home:.homePower,"
            "bat:((try (if (.battery.devices|length)>0 then .battery.soc else null end) catch null) // .batterySoc),"

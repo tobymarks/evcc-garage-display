@@ -23,6 +23,8 @@ static const lang::Pair PAIRS[] = {
     {"Lade-Einstellungen", "Charging settings"},
     {"Zurück", "Back"},
     {"Ladelimit", "Charge limit"},
+    {"evcc-Limit: 100 %", "evcc limit: 100%"},
+    {"evcc-Limit: 100 %% · Auto: %d %%", "evcc limit: 100%% · Vehicle: %d%%"},
     {"CO2-Grenze", "CO2 limit"},
     {"CO2-Grenze wird gesetzt …", "Setting CO2 limit …"},
     {"CO2-Grenze nicht bestätigt", "CO2 limit not confirmed"},

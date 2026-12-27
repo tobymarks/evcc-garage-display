@@ -51,6 +51,7 @@ struct EvccState {
   // evcc kennt den Ladestand des Fahrzeugs: das Ladelimit gilt in Prozent. Sonst (Fahrzeug ohne
   // Schnittstelle, Gastfahrzeug) lässt sich die Ladung nur über die Energie in kWh begrenzen.
   bool socBased = false;
+  bool explicitLimitSoc100 = false;  // Rohes Sitzungslimit aus evcc, nicht das berechnete Limit
   char vehicleName[VEHICLE_NAME_LEN] = "";  // interner Name in evcc (leer = Gastfahrzeug)
   char vehicleTitle[32] = "";
   char pvAction[12] = "";
