@@ -36,6 +36,7 @@ struct Settings {
   uint8_t planSoc, planEnergy;  // … und Ladeziel in Prozent bzw. kWh
   bool loadManagement;       // Stromkreise aus dem evcc-Lastmanagement als eigene Seite anzeigen
   uint8_t loadpointTile[3];  // Kacheln bei angestecktem Fahrzeug, von links nach rechts
+  bool fixedSessionTiles = false;
   SolarSettings solarViews;
   bool loadpointOverview = false;
   pv::Peaks solarPeaks = {}; // optionale Nennleistung je evcc-Zähler, gemeinsam für beide Solarseiten

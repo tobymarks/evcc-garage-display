@@ -2467,29 +2467,35 @@ static void renderSolar(const UiView& v, bool live) {
 static void renderLoadpointTiles(const UiView& v, bool live) {
   const EvccState& s = v.state;
   const bool session = s.charging || s.chargedEnergy > 0;
+  const bool fixed = v.fixedSessionTiles;  // nur auf der Seite mit angeschlossenem Fahrzeug aufgerufen
+  const auto fields = s.sessionTileFields;
+  const bool started = s.charging || ((fields & EvccState::SessionEnergy) && s.chargedEnergy > 0) ||
+                       ((fields & EvccState::SessionDuration) && s.chargeDuration > 0) ||
+                       (fields & EvccState::SessionSolar);
+  auto showSessionValue = [&](uint8_t field) { return !fixed || (live && started && (fields & field)); };
   int n = 0;
   for (uint8_t choice : v.loadpointTile) {
-    if (!session && choice != LP_TILE_SOC) continue;
+    if (!fixed && !session && choice != LP_TILE_SOC) continue;
     const char* label;
-    char value[32];
+    char value[32] = "–";
     switch (choice) {
       case LP_TILE_ENERGY:
         label = s.heating ? tr("ENERGIE") : tr("GELADEN");
-        formatTileEnergy(value, sizeof(value), s.chargedEnergy / 1000.0f);
+        if (showSessionValue(EvccState::SessionEnergy)) formatTileEnergy(value, sizeof(value), s.chargedEnergy / 1000.0f);
         break;
       case LP_TILE_DURATION:
         label = tr("DAUER");
-        formatDuration(value, sizeof(value), s.chargeDuration);
+        if (showSessionValue(EvccState::SessionDuration)) formatDuration(value, sizeof(value), s.chargeDuration);
         break;
       case LP_TILE_SOLAR:
         label = tr("Ø SONNE");
-        snprintf(value, sizeof(value), tr("%d %%"), (int)lroundf(s.sessionSolarPct));
+        if (showSessionValue(EvccState::SessionSolar))
+          snprintf(value, sizeof(value), tr("%d %%"), (int)lroundf(s.sessionSolarPct));
         break;
       case LP_TILE_SOC:
         label = s.heating ? tr("TEMP.") : tr("AUTO-AKKU");
-        if (v.pendingVehicle || s.vehicleSoc <= 0) {
-          strcpy(value, "–");
-        } else if (s.heating) {
+        if (v.pendingVehicle || s.vehicleSoc <= 0) break;
+        if (s.heating) {
           char num[16];
           formatDecimal(num, sizeof(num), s.vehicleSoc);
           snprintf(value, sizeof(value), "%s °C", num);

@@ -44,6 +44,7 @@ void settings::load() {
   s.planEnergy =
       constrain(prefs.getUChar("plankwh", chargeplan::DEFAULT_ENERGY), chargeplan::MIN_ENERGY, chargeplan::MAX_ENERGY);
   s.loadManagement = prefs.getBool("loadmgmt", false);
+  s.fixedSessionTiles = prefs.getBool(LP_FIXED_TILES_KEY, false);
   for (int i = 0; i < 3; i++) {
     const uint8_t tile = prefs.getUChar(LP_TILE_KEYS[i], LP_TILE_DEFAULTS[i]);
     s.loadpointTile[i] = tile < LP_TILE_COUNT ? tile : LP_TILE_DEFAULTS[i];
@@ -97,6 +98,7 @@ void settings::save() {
   prefs.putBool("phases", s.phaseSwitch);
   prefs.putBool("plan", s.chargePlan);
   prefs.putBool("loadmgmt", s.loadManagement);
+  prefs.putBool(LP_FIXED_TILES_KEY, s.fixedSessionTiles);
   for (int i = 0; i < 3; i++) prefs.putUChar(LP_TILE_KEYS[i], s.loadpointTile[i]);
   writeSolarSettings(prefs, s.solarViews);
   overview::writeEnabled(prefs, s.loadpointOverview);

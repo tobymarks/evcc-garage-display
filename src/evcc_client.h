@@ -36,6 +36,8 @@ struct EvccState {
   bool hasCharging = false;
   bool hasConnected = false;
   bool heating = false;     // Heizgerät (z. B. Wärmepumpe): "Ladestand" ist eine Temperatur
+  enum : uint8_t { SessionEnergy = 1, SessionDuration = 2, SessionSolar = 4 };
+  uint8_t sessionTileFields = 0;  // gemeldete, gültige Werte für die festen Kacheln
   float chargedEnergy = 0;  // Wh (aktuelle Sitzung)
   uint32_t chargeDuration = 0;  // s
   int phasesActive = 0;

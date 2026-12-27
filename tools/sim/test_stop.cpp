@@ -682,6 +682,126 @@ static UiView denseLoadpoint() {
   return view;
 }
 
+static void testFixedSessionTiles(bool english) {
+  auto v = denseLoadpoint();
+  strcpy(v.state.title, "Garage am langen Kastanienweg");
+  v.loadpointTile[0] = LP_TILE_ENERGY;
+  v.loadpointTile[1] = LP_TILE_SOC;
+  v.loadpointTile[2] = LP_TILE_DURATION;
+  auto& s = v.state;
+  s.vehicleSoc = 79;
+  const char* zeroEnergy = english ? "0.0 kWh" : "0,0 kWh";
+  const char* zeroSolar = english ? "0%" : "0 %";
+  auto* root = lv_screen_active();
+  auto energy = [&] { return visibleLabel(root, english ? "CHARGED" : "GELADEN"); };
+  auto duration = [&] { return visibleLabel(root, english ? "DURATION" : "DAUER"); };
+  auto soc = [&] { return visibleLabel(root, english ? "CAR SOC" : "AUTO-AKKU"); };
+  auto solar = [&] { return visibleLabel(root, english ? "Ø SOLAR" : "Ø SONNE"); };
+  auto render = [&] {
+    ui::render(v);
+    lv_obj_update_layout(root);
+  };
+  auto card = [](lv_obj_t* label) {
+    assert(label);
+    return lv_obj_get_parent(label);
+  };
+  auto checkValue = [&](lv_obj_t* caption, const char* text) {
+    auto* tile = card(caption);
+    auto* value = visibleLabel(tile, text);
+    assert(value);
+    const auto box = boundsOf(tile), title = boundsOf(caption), number = boundsOf(value);
+    assert(box.x1 < title.x1 && title.x2 < box.x2 && box.y1 < title.y1 && title.y2 < number.y1);
+    assert(box.x1 < number.x1 && number.x2 < box.x2 && number.y2 < box.y2);
+    return box;
+  };
+  for (bool night : {false, true}) {
+    ui::setNight(night);
+    s.connected = true;
+    s.charging = false;
+    s.chargePower = s.chargedEnergy = 0;
+    s.chargeDuration = 0;
+    s.smartCostIn = 67 * 60;
+    v.fixedSessionTiles = false;
+    render();
+    assert(soc() && !energy() && !duration());
+    const auto compact = boundsOf(card(soc()));
+    s.charging = true;
+    render();
+    assert(checkValue(energy(), zeroEnergy).x1 == compact.x1);
+    checkValue(duration(), "0:00 h");  // opt-out keeps the legacy behavior
+    s.charging = false;
+
+    v.fixedSessionTiles = true;
+    render();
+    assert(energy() && duration() && "waiting must keep the configured session tiles");
+    const auto left = checkValue(energy(), "–"), mid = checkValue(soc(), english ? "79%" : "79 %"),
+               right = checkValue(duration(), "–");
+    assert(left.x2 < mid.x1 && mid.x2 < right.x1);
+    assert(right.y2 < boundsOf(visibleLabel(root, english ? "Fast" : "Schnell")).y1);
+    assert(visibleLabel(root, ICON_SETTINGS));  // dense Smart CO₂ combination
+    auto checkPositions = [&] {
+      assert(boundsOf(card(energy())).x1 == left.x1);
+      assert(boundsOf(card(soc())).x1 == mid.x1);
+      assert(boundsOf(card(duration())).x1 == right.x1);
+    };
+    s.charging = true;
+    render();
+    checkPositions();
+    checkValue(energy(), "–");  // charging alone cannot prove a field was supplied
+    checkValue(duration(), "–");
+    s.sessionTileFields = EvccState::SessionEnergy | EvccState::SessionDuration;
+    render();
+    checkValue(energy(), zeroEnergy);
+    checkValue(duration(), "0:00 h");
+
+    s.charging = false;
+    s.chargedEnergy = 1;  // positive raw Wh rounds to zero, but still proves session activity
+    render();
+    checkPositions();
+    checkValue(energy(), zeroEnergy);
+    checkValue(duration(), "0:00 h");
+    s.sessionTileFields = EvccState::SessionDuration;
+    s.chargedEnergy = 0;
+    s.chargeDuration = 60;
+    v.loadpointTile[1] = LP_TILE_SOLAR;
+    render();
+    checkValue(energy(), "–");
+    checkValue(solar(), "–");
+    s.sessionTileFields |= EvccState::SessionSolar;
+    render();
+    checkValue(solar(), zeroSolar);
+    checkValue(duration(), "0:01 h");
+    s.chargeDuration = 0;
+    s.sessionTileFields &= ~EvccState::SessionSolar;
+    render();
+    checkValue(solar(), "–");  // an explicit default zero is not proof of a session
+    checkValue(duration(), "–");
+    s.chargeDuration = 60;
+    s.sessionTileFields |= EvccState::SessionSolar;
+    v.stale = true;
+    render();
+    checkValue(duration(), "–");
+    checkValue(solar(), "–");
+    v.stale = false;
+    v.loadpointTile[0] = LP_TILE_NONE;
+    render();
+    assert(!energy() && checkValue(solar(), zeroSolar).x1 == left.x1);
+
+    s.connected = false;
+    render();
+    auto home = [&] { return visibleLabel(root, english ? "HOME" : "HAUS"); };
+    const auto unplugged = boundsOf(card(home()));
+    assert(!energy() && !duration() && !solar() && !soc());
+    v.fixedSessionTiles = false;
+    render();
+    assert(boundsOf(card(home())).x1 == unplugged.x1 && boundsOf(card(home())).x2 == unplugged.x2);
+    v.loadpointTile[0] = LP_TILE_ENERGY;
+    v.loadpointTile[1] = LP_TILE_SOC;
+    s.sessionTileFields = 0;
+  }
+  ui::setNight(false);
+}
+
 // Nächstes Zeitfenster in der Statuszeile und Ladeziel neben dem Ladestand
 static void testGridPriceTile() {
   lv_obj_t* screen = lv_screen_active();
@@ -1541,6 +1661,7 @@ int main(int argc, char**) {
   testChargePlan(english);
   testChargeHints();
   testGridPriceTile();
+  testFixedSessionTiles(english);
   puts("Dense stop hint layout and passive touch tests passed");
   if (english) return 0;
   testEnergyFlowOrder();

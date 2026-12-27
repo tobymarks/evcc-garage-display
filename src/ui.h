@@ -28,6 +28,7 @@ struct UiView {
   bool vehicleSwitch = true;            // Fahrzeugwechsel per Antippen erlaubt (Einstellung)
   bool limitButton = false;             // Ladelimit neben dem Fahrzeug zeigen und einstellen (Einstellung)
   uint8_t loadpointTile[3] = {LP_TILE_ENERGY, LP_TILE_DURATION, LP_TILE_SOLAR};
+  bool fixedSessionTiles = false;
   float pendingLimit = -1;              // angefragtes Ladelimit (% bzw. kWh), bis evcc es bestätigt; -1 = keins
   bool co2Button = false;
   bool pendingCo2 = false;
