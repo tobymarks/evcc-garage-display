@@ -893,6 +893,86 @@ static void testChargeHints() {
   assert(visibleLabel(screen, en ? ICON_CAR " Volkswagen ID. Buzz lang · 46%" : ICON_CAR " Volkswagen ID. Buzz lang · 46 %"));
 }
 
+static void testExplicitLimitPicker() {
+  auto v = denseLoadpoint();
+  auto& s = v.state;
+  v.co2Button = false;
+  s.limitSoc = 100;
+  strcpy(s.vehicleTitle, "Volkswagen ID. Buzz lang");
+  auto* screen = lv_screen_active();
+  const bool en = lang::get() == Lang::En;
+  auto label = [&](const char* de, const char* english) { return visibleLabel(screen, en ? english : de); };
+  auto caption = [&] { return label("evcc-Limit: 100 %", "evcc limit: 100%"); };
+  auto withCap = [&] { return label("evcc-Limit: 100 % · Auto: 70 %", "evcc limit: 100% · Vehicle: 70%"); };
+  const int initialCalls = limitCalls;
+  const int initialPlanCalls = planCalls, initialCo2Calls = co2Calls;
+  for (bool dark : {false, true}) {
+    ui::setNight(dark);
+    s.explicitLimitSoc100 = false;
+    ui::render(v);
+    tap(label("Limit 100 %", "Limit 100%"));
+    assert(label("50 %", "50%") && !caption());
+
+    s.explicitLimitSoc100 = true;
+    ui::render(v);
+    assert(caption() && "only an explicitly reported session limit gets the evcc caption");
+    lv_obj_update_layout(screen);
+    auto* sub = visibleLabel(screen, "Volkswagen ID. Buzz", true);
+    assert(sub);
+    const auto text = boundsOf(caption());
+    assert(boundsOf(sub).y2 + 4 < text.y1);
+    assert(text.y2 + 4 < boundsOf(lv_obj_get_parent(label("50 %", "50%"))).y1);
+    assert(boundsOf(lv_obj_get_parent(label("100 %", "100%"))).y2 <
+           boundsOf(lv_obj_get_parent(label("Abbrechen", "Cancel"))).y1);
+
+    v.pendingLimit = 80;
+    ui::render(v);
+    assert(!caption() && "do not label a limit while the write is pending");
+    v.pendingLimit = 100;
+    s.explicitLimitSoc100 = false;
+    ui::render(v);
+    assert(!caption());
+    v.pendingLimit = -1;
+    ui::render(v);
+    assert(!caption());  // even without pending, an effective 100 alone is not confirmation
+    s.explicitLimitSoc100 = true;
+    s.vehicleLimitSoc = 70;
+    ui::render(v);
+    assert(withCap() && !caption());
+    lv_obj_update_layout(screen);
+    const auto combined = boundsOf(withCap()), subBox = boundsOf(sub);
+    assert(combined.x1 == subBox.x1 && combined.x2 <= subBox.x2 && combined.y2 == text.y2);
+    tap(withCap());  // the caption itself is passive
+    assert(withCap() && limitCalls == initialCalls);
+    tap(label("Abbrechen", "Cancel"));
+    assert(!withCap() && !label("50 %", "50%") && limitCalls == initialCalls);
+
+    v.co2Button = v.planButton = s.planActive = true;
+    v.now = 1798131600;
+    s.plan = s.nextPlan = {true, true, v.now + 13 * 3600, 80};
+    strcpy(s.vehicleName, "db:1");
+    ui::render(v);
+    assert(!withCap());  // the loadpoint page itself is unchanged
+    tap(visibleLabel(screen, ICON_SETTINGS));
+    auto planRow = [&] { return label("Ladeplan: morgen 07:00, 80 %", "Plan: tomorrow 07:00, 80%"); };
+    assert(planRow() && label("CO2-Grenze", "CO2 limit") && !withCap());
+    auto openLimit = [&] { tap(label("Ladelimit: 100 %", "Charge limit: 100%")); };
+    openLimit();
+    assert(withCap() && !planRow());  // setting and plan are separate, not a 100% target
+    tap(label("Zurück", "Back"));
+    assert(planRow() && !withCap());
+    openLimit();
+    v.stale = true;
+    ui::render(v);
+    assert(!withCap() && !label("50 %", "50%"));
+    v.stale = v.co2Button = v.planButton = s.planActive = false;
+    s.plan = s.nextPlan = {};
+    s.vehicleLimitSoc = 0;
+    assert(limitCalls == initialCalls && planCalls == initialPlanCalls && co2Calls == initialCo2Calls);
+  }
+  ui::setNight(false);
+}
+
 static void testLoadpointLayout() {
   auto view = denseLoadpoint();
   auto& s = view.state;
@@ -1660,6 +1740,7 @@ int main(int argc, char**) {
   testPriceLimit(english);
   testChargePlan(english);
   testChargeHints();
+  testExplicitLimitPicker();
   testGridPriceTile();
   testFixedSessionTiles(english);
   puts("Dense stop hint layout and passive touch tests passed");

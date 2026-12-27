@@ -255,6 +255,7 @@ static const float PICK_ENERGY[] = {5, 10, 15, 20, 30, 40, 50, 60, 0};  // kWh, 
 static lv_obj_t* picker;
 static lv_obj_t* lblPickTitle;
 static lv_obj_t* lblPickSub;
+static lv_obj_t* lblPickLimitInfo;
 static lv_obj_t* pickBtn[PICK_MAX];
 static lv_obj_t* pickLbl[PICK_MAX];
 static lv_obj_t* btnPickCancel;
@@ -1237,6 +1238,9 @@ static void buildPicker() {
   lv_obj_set_width(lblPickSub, CONTENT_W - 8);
   lv_label_set_long_mode(lblPickSub, LV_LABEL_LONG_DOT);
   lv_obj_set_pos(lblPickSub, MARGIN + 4, HEADER_H + 4);
+  lblPickLimitInfo = makeLabel(picker, &font_22);
+  lv_obj_set_pos(lblPickLimitInfo, MARGIN + 4, HEADER_H + 4 + font_22.line_height + 6);
+  lv_obj_add_flag(lblPickLimitInfo, LV_OBJ_FLAG_HIDDEN);
 
   for (int i = 0; i < PICK_MAX; i++) {
     pickBtn[i] = makeBox(picker);
@@ -1407,6 +1411,7 @@ static void applyTheme() {
   lv_obj_set_style_bg_color(picker, t.bg, 0);
   lv_obj_set_style_text_color(lblPickTitle, t.text, 0);
   lv_obj_set_style_text_color(lblPickSub, t.muted, 0);
+  lv_obj_set_style_text_color(lblPickLimitInfo, t.muted, 0);
   lv_obj_set_style_border_color(btnPickCancel, t.border, 0);
   lv_obj_set_style_bg_color(btnPickCancel, t.pressed, LV_STATE_PRESSED);
   lv_obj_set_style_text_color(lblPickCancel, t.text, 0);
@@ -2111,6 +2116,10 @@ static void renderPhasePicker() {
 }
 
 static void renderPicker() {
+  const UiView& v = lastView;
+  const EvccState& s = v.state;
+  const bool showLimitInfo = pickPage == Picker::Limit && !pickerEnergy && v.pendingLimit < 0 && s.explicitLimitSoc100;
+  setVisible(lblPickLimitInfo, showLimitInfo);
   lv_label_set_text(lblPickCancel, pickFromCharging && chargingSettingsShown(lastView) ? tr("Zurück") : tr("Abbrechen"));
   if (pickPage == Picker::Charging) return renderChargingPicker();
   if (pickPage == Picker::Co2) return renderCo2Picker();
@@ -2118,13 +2127,12 @@ static void renderPicker() {
   if (pickPage == Picker::Phases) return renderPhasePicker();
   if (pickPage == Picker::Plan) return renderPlanPicker();
   lv_label_set_text(lblPickTitle, tr("Ladelimit"));
-  const UiView& v = lastView;
-  const EvccState& s = v.state;
   const Theme& t = *theme;
   const int count = pickerEnergy ? (int)(sizeof(PICK_ENERGY) / sizeof(PICK_ENERGY[0]))
                                  : (int)(sizeof(PICK_SOC) / sizeof(PICK_SOC[0]));
   const int rows = (count + 2) / 3;
-  const int areaH = 480 - MARGIN - PICK_CANCEL_H - PICK_GAP - 4 - PICK_TOP;
+  const int top = PICK_TOP + (showLimitInfo ? 18 : 0);
+  const int areaH = 480 - MARGIN - PICK_CANCEL_H - PICK_GAP - 4 - top;
   const int w = (CONTENT_W - 2 * PICK_GAP) / 3;
   const int h = (areaH - (rows - 1) * PICK_GAP) / rows;
   const float current = limitValue(v);
@@ -2140,13 +2148,21 @@ static void renderPicker() {
     snprintf(buf, sizeof(buf), "%s", s.vehicleTitle[0] ? s.vehicleTitle : tr("Laden bis"));
   }
   lv_label_set_text(lblPickSub, buf);
+  if (showLimitInfo) {
+    // Letztes von evcc gemeldetes Autolimit; weder die Einstellung noch der Plan sind eine Ladeprognose.
+    const int car = s.vehicleLimitSoc > 0 && s.vehicleLimitSoc < 100 ? lroundf(s.vehicleLimitSoc) : 0;
+    if (car > 0 && car < 100)
+      lv_label_set_text_fmt(lblPickLimitInfo, tr("evcc-Limit: 100 %% · Auto: %d %%"), car);
+    else
+      lv_label_set_text(lblPickLimitInfo, tr("evcc-Limit: 100 %"));
+  }
 
   for (int i = 0; i < PICK_MAX; i++) {
     setVisible(pickBtn[i], i < count);
     if (i >= count) continue;
     const float value = (pickerEnergy ? PICK_ENERGY : PICK_SOC)[i];
     lv_obj_set_size(pickBtn[i], w, h);
-    lv_obj_set_pos(pickBtn[i], MARGIN + (i % 3) * (w + PICK_GAP), PICK_TOP + (i / 3) * (h + PICK_GAP));
+    lv_obj_set_pos(pickBtn[i], MARGIN + (i % 3) * (w + PICK_GAP), top + (i / 3) * (h + PICK_GAP));
     if (!pickerEnergy)
       snprintf(buf, sizeof(buf), tr("%d %%"), (int)value);
     else if (value > 0)
