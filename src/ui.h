@@ -11,6 +11,7 @@ struct UiView {
   bool wifiConnected = false;
   bool stale = true;                    // keine aktuellen Daten von evcc
   bool readOnly = false;                // Vorschau, keine reale Bedienung
+  bool limitDialogPreview = false;      // E59-Testentwurf: nur mit readOnly anzeigen
   bool overview = false;
   overview::Row overviewRows[overview::ROWS];
   ChargeMode pendingMode = ChargeMode::None;

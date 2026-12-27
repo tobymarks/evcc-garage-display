@@ -941,7 +941,8 @@ static void updateState() {
     static UiView v;
     new (&v) UiView();
     strlcpy(v.clock, clock, sizeof(v.clock));
-    if (preview::renderOverview(previewSession.overview(nowMs), v)) {
+    if (previewSession.renderLimitDialog(nowMs, previewState, v) ||
+        preview::renderOverview(previewSession.overview(nowMs), v)) {
       ui::render(v);  // keine echten Ladepunkte oder Wischreihenfolge in dieser Vorschau
       return;
     }
@@ -1068,6 +1069,7 @@ static void updateBacklight() {
 static void handlePreview() {
   EvccState p;
   const String name = web.arg("s");
+  bool limitDialog = false;
   const auto overviewScene = preview::overviewScene(name.c_str());
   const bool overviewPreview = overviewScene != preview::OverviewScene::None;
   // Solarseite: Beispielzustände "pv…" oder mit ?s=pvlive die echten Daten – auch wenn sie ausgeschaltet ist
@@ -1075,21 +1077,21 @@ static void handlePreview() {
   previewSolar = previewLive || (!overviewPreview && preview::solarScene(name.c_str(), p, previewSolarData, previewHour));
   previewSolarView = web.arg("view") == "2" ? SolarView::Secondary : SolarView::Primary;
   if (previewSolar) previewStale = false;
-  if (!overviewPreview && !previewSolar && !preview::scene(name.c_str(), p, previewStale)) {
+  if (!overviewPreview && !previewSolar && !preview::scene(name.c_str(), p, previewStale, &limitDialog)) {
     endPreview();
     web.send(200, "text/plain",
              String("Vorschau beendet. Zustaende: ?s=") + preview::NAMES + "|pvlive [&dark=0|1] [&deco=0|1] [&ask=1]\n");
     return;
   }
   p.updatedMs = millis();
-  if (!overviewPreview && states[current].valid) strlcpy(p.title, states[current].title, sizeof(p.title));
+  if (!overviewPreview && !limitDialog && states[current].valid) strlcpy(p.title, states[current].title, sizeof(p.title));
   if (web.hasArg("title")) strlcpy(p.title, web.arg("title").c_str(), sizeof(p.title));  // z. B. lange Namen prüfen
 
   previewState = p;
   previewBoost = !strncmp(web.arg("s").c_str(), "boost", 5);
   previewLimit = web.arg("s") == "limitsoc" || web.arg("s") == "limitkwh";
   previewDark = web.hasArg("dark") ? web.arg("dark").toInt() != 0 : -1;
-  previewAsk = !overviewPreview && web.hasArg("ask") && web.arg("ask").toInt() != 0;  // Weihnachtsgruß, zeigt dazu die Deko
+  previewAsk = !overviewPreview && !limitDialog && web.hasArg("ask") && web.arg("ask").toInt() != 0;
   previewDeco = web.hasArg("deco") ? web.arg("deco").toInt() != 0 : previewAsk ? 1 : -1;
   previewFly = !previewSolar && p.connected && p.charging;
   for (int8_t& c : previewSolarCfg) c = -1;
@@ -1110,7 +1112,7 @@ static void handlePreview() {
     previewSolarCfg[0] = on ? SOLAR_BIG_SURPLUS : SOLAR_BIG_PV;
     previewSolarCfg[1] = on ? SOLAR_MID_FLOW : SOLAR_MID_PLANTS;
   }
-  previewSession.begin(millis(), overviewScene);
+  previewSession.begin(millis(), overviewScene, limitDialog);
   lastActivity = millis();
   dirty = true;
   web.send(200, "text/plain", "Vorschau aktiv fuer 60 s\n");

@@ -973,6 +973,104 @@ static void testExplicitLimitPicker() {
   ui::setNight(false);
 }
 
+static void testLimitDialogPreviewFixtures() {
+  EvccState s;
+  bool stale = true;
+  assert(preview::scene("e59explicit", s, stale) && "guarded preview needs an explicit-session fixture");
+  assert(s.valid && !stale && s.socBased && s.limitSoc == 100 && s.explicitLimitSoc100 && s.vehicleLimitSoc == 0);
+  assert(preview::scene("e59vehicle", s, stale));
+  assert(s.valid && !stale && s.limitSoc == 100 && s.explicitLimitSoc100 && s.vehicleLimitSoc == 70);
+  assert(preview::scene("e59default", s, stale));
+  assert(s.valid && !stale && s.limitSoc == 100 && !s.explicitLimitSoc100 && s.vehicleLimitSoc == 0);
+}
+
+static void testLimitDialogPreview() {
+  auto* screen = lv_screen_active();
+  const bool en = lang::get() == Lang::En;
+  auto label = [&](const char* de, const char* english) { return visibleLabel(screen, en ? english : de); };
+  auto option = [&] { return label("50 %", "50%"); };
+  auto cancel = [&] { return label("Abbrechen", "Cancel"); };
+  auto caption = [&] { return label("evcc-Limit: 100 %", "evcc limit: 100%"); };
+  auto capped = [&] { return label("evcc-Limit: 100 % · Auto: 70 %", "evcc limit: 100% · Vehicle: 70%"); };
+  auto live = denseLoadpoint();
+  live.co2Button = false;
+  strcpy(live.clock, "13:27");
+  ui::render(live);
+  assert(visibleLabel(screen, "13:27") && !option());
+
+  preview::Session session;
+  EvccState sample;
+  constexpr uint32_t started = 100;
+  auto renderScene = [&](const char* name) {
+    bool stale = true, dialog = false;
+    assert(preview::scene(name, sample, stale, &dialog));
+    session.begin(started, preview::OverviewScene::None, dialog);
+    UiView v;
+    assert(!stale && session.renderLimitDialog(started, sample, v));
+    ui::render(v);
+  };
+  const int initialLimitCalls = limitCalls;
+  for (bool dark : {false, true}) {
+    ui::setNight(dark);
+    renderScene("e59explicit");
+    assert(option() && caption() && !capped() && "preview renders the actual modal without touch");
+    auto* modal = lv_obj_get_parent(lv_obj_get_parent(option()));
+    for (int soc : {50, 60, 70, 80, 90, 100}) {
+      char text[8];
+      snprintf(text, sizeof(text), en ? "%d%%" : "%d %%", soc);
+      auto* choice = visibleLabel(modal, text);
+      assert(choice && !lv_obj_has_flag(lv_obj_get_parent(choice), LV_OBJ_FLAG_CLICKABLE));
+    }
+    assert(!lv_obj_has_flag(lv_obj_get_parent(cancel()), LV_OBJ_FLAG_CLICKABLE));
+    tap(option());  // Host LVGL pointer only, never on a test or live device.
+    tap(cancel());
+    assert(caption() && limitCalls == initialLimitCalls);
+    renderScene("e59vehicle");
+    assert(option() && !caption() && capped());
+    lv_obj_update_layout(screen);
+    auto* sub = visibleLabel(screen, "Volkswagen ID. Buzz", true);
+    assert(sub && boundsOf(sub).y2 + 4 < boundsOf(capped()).y1);
+    assert(boundsOf(capped()).y2 + 4 < boundsOf(lv_obj_get_parent(option())).y1);
+    assert(boundsOf(capped()).x2 <= boundsOf(sub).x2);
+    renderScene("e59default");
+    assert(option() && !caption() && !capped());
+    session.end();  // /preview with no scene.
+    UiView after = live;
+    assert(!session.renderLimitDialog(started + 1, sample, after));
+    ui::render(after);
+    assert(visibleLabel(screen, "13:27") && !option());
+
+    renderScene("e59vehicle");
+    UiView beforeExpiry;
+    const uint32_t expires = started + PREVIEW_DURATION_MS;
+    assert(session.renderLimitDialog(expires - 1, sample, beforeExpiry));
+    ui::render(beforeExpiry);
+    assert(capped());
+    assert(session.expired(expires));
+    after = live;
+    assert(!session.renderLimitDialog(expires, sample, after));
+    ui::render(after);
+    assert(visibleLabel(screen, "13:27") && !option() && !capped());
+
+    renderScene("e59explicit");
+    UiView ordinary;
+    bool dialog = true;
+    assert(preview::scene("waiting", ordinary.state, ordinary.stale, &dialog));
+    session.begin(started + 10, preview::OverviewScene::None, dialog);
+    assert(!session.renderLimitDialog(started + 10, sample, ordinary));
+    ordinary.readOnly = ordinary.wifiConnected = true;
+    ui::render(ordinary);
+    assert(!option() && !caption());
+    ui::render(live);
+    tap(label("Limit 80 %", "Limit 80%"));
+    assert(option() && lv_obj_has_flag(lv_obj_get_parent(option()), LV_OBJ_FLAG_CLICKABLE));
+    tap(cancel());
+    assert(visibleLabel(screen, "13:27") && !option());
+  }
+  assert(limitCalls == initialLimitCalls);
+  ui::setNight(false);
+}
+
 static void testLoadpointLayout() {
   auto view = denseLoadpoint();
   auto& s = view.state;
@@ -1741,6 +1839,8 @@ int main(int argc, char**) {
   testChargePlan(english);
   testChargeHints();
   testExplicitLimitPicker();
+  testLimitDialogPreviewFixtures();
+  testLimitDialogPreview();
   testGridPriceTile();
   testFixedSessionTiles(english);
   puts("Dense stop hint layout and passive touch tests passed");

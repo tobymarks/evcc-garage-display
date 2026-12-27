@@ -663,6 +663,14 @@ static bool canOpenLimit(const UiView& v) {
   return limitShown(v) && !v.stale && !v.solar && !v.loadManagement;
 }
 
+static bool limitDialogPreview(const UiView& v) { return v.readOnly && v.limitDialogPreview; }
+
+static void presentPicker() {
+  renderPicker();
+  lv_obj_remove_flag(picker, LV_OBJ_FLAG_HIDDEN);
+  deco::setCovered(true);
+}
+
 static void openPicker(Picker page) {
   if (!hasLastView || lastView.overview) return;
   if (page == Picker::Charging && !chargingSettingsShown(lastView)) return;
@@ -697,9 +705,7 @@ static void openPicker(Picker page) {
     phaseBefore = lastView.state.phaseSelection.configured;
     phaseLoadpoint = lastView.loadpoint;
   }
-  renderPicker();
-  lv_obj_remove_flag(picker, LV_OBJ_FLAG_HIDDEN);
-  deco::setCovered(true);
+  presentPicker();
   lv_timer_reset(pickTimer);
   lv_timer_resume(pickTimer);
 }
@@ -709,6 +715,7 @@ static void onLimitClicked(lv_event_t*) {
 }
 
 static void onPickCancel(lv_event_t*) {
+  if (limitDialogPreview(lastView)) return;
   if (pickFromCharging && chargingSettingsShown(lastView)) openPicker(Picker::Charging);
   else closePicker();
 }
@@ -716,7 +723,7 @@ static void onPickCancel(lv_event_t*) {
 static bool priceSubunit() { return gridprice::subunit(lastView.state.gridPrice.currency); }
 
 static void onPick(lv_event_t* e) {
-  if (!allowTouchChange()) return;
+  if (limitDialogPreview(lastView) || !allowTouchChange()) return;
   const int i = (int)(intptr_t)lv_event_get_user_data(e);
   if (pickPage == Picker::Charging) {
     if (i == 0) openPicker(Picker::Limit);
@@ -2120,6 +2127,9 @@ static void renderPicker() {
   const EvccState& s = v.state;
   const bool showLimitInfo = pickPage == Picker::Limit && !pickerEnergy && v.pendingLimit < 0 && s.explicitLimitSoc100;
   setVisible(lblPickLimitInfo, showLimitInfo);
+  const bool displayOnly = limitDialogPreview(v);
+  if (displayOnly) lv_obj_remove_flag(btnPickCancel, LV_OBJ_FLAG_CLICKABLE);
+  else lv_obj_add_flag(btnPickCancel, LV_OBJ_FLAG_CLICKABLE);
   lv_label_set_text(lblPickCancel, pickFromCharging && chargingSettingsShown(lastView) ? tr("Zurück") : tr("Abbrechen"));
   if (pickPage == Picker::Charging) return renderChargingPicker();
   if (pickPage == Picker::Co2) return renderCo2Picker();
@@ -2174,7 +2184,7 @@ static void renderPicker() {
     // Weniger als schon geladen ergibt kein sinnvolles Energielimit
     const bool enabled = !pickerEnergy || value == 0 || value * 1000.0f > s.chargedEnergy;
     const bool active = fabsf(value - current) < 0.05f;
-    if (enabled)
+    if (enabled && !displayOnly)
       lv_obj_add_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
     else
       lv_obj_remove_flag(pickBtn[i], LV_OBJ_FLAG_CLICKABLE);
@@ -2707,7 +2717,7 @@ void ui::render(const UiView& v) {
     lv_obj_scroll_to_y(circuitsViewport, 0, LV_ANIM_OFF);
   if (pageChanged) slideIn(v.page > lastView.page ? 1 : -1, v.overview);
   if (viewChanged) modePress.active = false;
-  if (v.readOnly != lastView.readOnly) closePicker();
+  if (v.readOnly != lastView.readOnly || limitDialogPreview(v) != limitDialogPreview(lastView)) closePicker();
   if (!canStop(v)) modePress.stopArmed = false;
   if (viewChanged) deco::land();  // die Bahn des Schlittens gilt nur für seine Seite
   lastView = v;
@@ -2729,10 +2739,17 @@ void ui::render(const UiView& v) {
       (pickPage == Picker::Price && (!canEditPrice(v) || !pricelimit::same(priceBefore, s.priceLimit))) ||
       (pickPage == Picker::Phases && !currentPhasePicker(v)) ||
       (pickPage == Picker::Plan && !currentPlanPicker(v)) ||
-      (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased)))
+      (pickPage == Picker::Limit && (!canOpenLimit(v) || pickerEnergy == s.socBased))) {
     closePicker();
-  else if (pickPage != Picker::Closed)
+  }
+  if (limitDialogPreview(v) && !v.overview && s.socBased && canOpenLimit(v)) {
+    // Same renderer, no interactive open, PIN action, or picker timer. /preview owns the lifetime.
+    pickPage = Picker::Limit;
+    pickFromCharging = pickerEnergy = false;
+    presentPicker();
+  } else if (pickPage != Picker::Closed) {
     renderPicker();
+  }
 
   renderDots(v);
   setVisible(overviewBody, v.overview);

@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|cheap|lowco2|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing";
+const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|cheap|lowco2|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing|e59explicit|e59vehicle|e59default";
 
 preview::OverviewScene preview::overviewScene(const char* name) {
   if (!strcmp(name, "overview")) return OverviewScene::Reported;
@@ -50,7 +50,16 @@ static void house(EvccState& p, float pv, float home, float battery, float grid)
   p.solarTomorrow = 8200;
 }
 
-bool preview::scene(const char* name, EvccState& p, bool& stale) {
+bool preview::Session::renderLimitDialog(uint32_t now, const EvccState& sample, UiView& view) const {
+  if (!active(now) || !limitDialog_) return false;
+  // Only for the fresh transient view, never the active evcc sample or saved settings.
+  view.state = sample;
+  view.stale = false;
+  view.readOnly = view.wifiConnected = view.limitButton = view.limitDialogPreview = true;
+  return true;
+}
+
+bool preview::scene(const char* name, EvccState& p, bool& stale, bool* limitDialog) {
   p = EvccState();
   p.valid = true;
   strncpy(p.title, "Garage", sizeof(p.title) - 1);
@@ -63,7 +72,15 @@ bool preview::scene(const char* name, EvccState& p, bool& stale) {
   stale = false;
   house(p, 6200, 900, -5000, -300);
 
-  if (!strcmp(name, "charging") || !strcmp(name, "stale")) {
+  const bool dialog = !strcmp(name, "e59explicit") || !strcmp(name, "e59vehicle") || !strcmp(name, "e59default");
+  if (limitDialog) *limitDialog = dialog;
+  if (dialog) {
+    strcpy(p.title, "E59 Vorschau");
+    strcpy(p.vehicleTitle, "Volkswagen ID. Buzz lang");
+    p.limitSoc = 100;
+    p.explicitLimitSoc100 = strcmp(name, "e59default") != 0;
+    if (!strcmp(name, "e59vehicle")) p.vehicleLimitSoc = 70;
+  } else if (!strcmp(name, "charging") || !strcmp(name, "stale")) {
     p.charging = true;
     p.chargePower = 7360;
     p.phasesActive = 3;

@@ -10,7 +10,7 @@ namespace preview {
 extern const char* const NAMES;
 // Füllt einen Beispielzustand zum Prüfen der Oberfläche ohne echtes Auto.
 // false, wenn es den Namen nicht gibt. stale: Daten als veraltet anzeigen.
-bool scene(const char* name, EvccState& p, bool& stale);
+bool scene(const char* name, EvccState& p, bool& stale, bool* limitDialog = nullptr);
 // Beispielzustände der Solarseite (Namen beginnen mit "pv"): füllt dazu Stundenwerte, Anlagen und
 // die Stunde, zu der der Zustand passt. false, wenn es den Namen nicht gibt.
 bool solarScene(const char* name, EvccState& p, EvccSolar& solar, int8_t& hour);
@@ -22,22 +22,26 @@ bool renderOverview(OverviewScene scene, UiView& view);
 
 class Session {
  public:
-  void begin(uint32_t now, OverviewScene scene) {
+  void begin(uint32_t now, OverviewScene scene, bool limitDialog = false) {
     started_ = now;
     running_ = true;
     overview_ = scene;
+    limitDialog_ = limitDialog;
   }
   void end() {
     running_ = false;
     overview_ = OverviewScene::None;
+    limitDialog_ = false;
   }
   bool active(uint32_t now) const { return running_ && now - started_ < PREVIEW_DURATION_MS; }
   bool expired(uint32_t now) const { return running_ && !active(now); }
   OverviewScene overview(uint32_t now) const { return active(now) ? overview_ : OverviewScene::None; }
+  bool renderLimitDialog(uint32_t now, const EvccState& sample, UiView& view) const;
 
  private:
   uint32_t started_ = 0;
   bool running_ = false;
   OverviewScene overview_ = OverviewScene::None;
+  bool limitDialog_ = false;
 };
 }  // namespace preview
