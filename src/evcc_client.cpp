@@ -120,10 +120,20 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   overview::readReportedState(lp, s);
   s.heating = lp["chargerFeatureHeating"] | false;
   s.chargedEnergy = lp["chargedEnergy"] | 0.0f;
-  s.chargeDuration = (uint32_t)(lp["chargeDuration"] | 0.0f);
+  const double duration = lp["chargeDuration"] | -1.0;
+  const bool durationKnown = duration >= 0 && duration <= UINT32_MAX;
+  s.chargeDuration = durationKnown ? (uint32_t)duration : 0;
   s.phasesActive = lp["phasesActive"] | 0;
   s.phaseSelection = phases::parse(lp);
   s.sessionSolarPct = lp["sessionSolarPercentage"] | 0.0f;
+  const bool energyKnown = lp["chargedEnergy"].is<float>() && isfinite(s.chargedEnergy) && s.chargedEnergy >= 0;
+  // evcc meldet 0 % Sonne auch ohne Sitzungsenergie. Ältere evcc-Versionen liefern nur chargedEnergy.
+  const float total = lp["sessionEnergy"] | (energyKnown ? s.chargedEnergy : 0.0f);
+  const bool solarKnown = lp["sessionSolarPercentage"].is<float>() && s.sessionSolarPct >= 0 && s.sessionSolarPct <= 100 &&
+                          isfinite(total) && total > 0;
+  s.sessionTileFields = (energyKnown ? EvccState::SessionEnergy : 0) |
+                        (durationKnown ? EvccState::SessionDuration : 0) |
+                        (solarKnown ? EvccState::SessionSolar : 0);
   s.greenShare = root["green"] | -1.0f;
   s.vehicleSoc = lp["vehicleSoc"] | 0.0f;
   s.limitSoc = lp["limitSoc"] | 0.0f;
@@ -568,7 +578,7 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
   char jq[2304];
   const int jqLen = snprintf(jq, sizeof(jq),
            "{lps:[.loadpoints[%s]|if . then {title,mode,alwaysCharge,chargePower,charging,connected,chargedEnergy,"
-           "chargeDuration,phasesActive,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
+           "chargeDuration,phasesActive,sessionEnergy,sessionSolarPercentage,vehicleName,vehicleTitle,vehicleSoc,"
            "limitSoc:(.effectiveLimitSoc // .limitSoc),vehicleLimitSoc,limitEnergy,pvAction,pvRemaining,"
            "planActive,planTime,planEnergy,planOverrun,effectivePlanTime,effectivePlanSoc,smartCostActive,smartCostNextStart,batteryBoost,minCurrent:(.effectiveMinCurrent // .minCurrent),phasesConfigured,"
            "chargerPhases1p3p,chargerSinglePhase,chargerFeatureHeating} + "

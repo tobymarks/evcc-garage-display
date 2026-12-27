@@ -213,6 +213,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!phaseSwitch.isEmpty()) s.phaseSwitch = phaseSwitch.toInt() != 0;
   const String chargePlan = value("plan");
   if (!chargePlan.isEmpty()) s.chargePlan = chargePlan.toInt() != 0;
+  const String fixedSessionTiles = value(LP_FIXED_TILES_KEY);
+  if (!fixedSessionTiles.isEmpty()) s.fixedSessionTiles = fixedSessionTiles == "1";
   for (int i = 0; i < 3; i++) {
     const String tile = value(LP_TILE_KEYS[i]);
     if (tile.length() == 1 && tile[0] >= '0' && tile[0] < '0' + LP_TILE_COUNT)
@@ -977,6 +979,7 @@ static void updateState() {
     v.vehicleSwitch = settings::get().vehicleSwitch;
     v.limitButton = settings::get().chargeLimit || (preview && previewLimit);
     memcpy(v.loadpointTile, settings::get().loadpointTile, sizeof(v.loadpointTile));
+    v.fixedSessionTiles = settings::get().fixedSessionTiles;
     v.pendingLimit = !preview && pending(Command::Limit, current).active ? limitTarget[current] : -1;
     v.co2Button = !preview;
     v.pendingCo2 = !preview && pending(Command::Co2, current).active;
@@ -1737,6 +1740,8 @@ static void handleSettings() {
               tr("Abfahrt und Ladeziel über das Zahnrad am Ladepunkt einstellen; das Ladelimit liegt dann auch dort."));
   h += toggle("boost", s.boostButton, "Battery Boost",
               tr("Im Modus Smart die Akku-Anzeige antippen, um den Hausakku dazuzuschalten."));
+  h += toggle(LP_FIXED_TILES_KEY, s.fixedSessionTiles, tr("Feste Plätze für Ladekacheln"),
+              tr("Bei angestecktem Fahrzeug bleiben die gewählten Kacheln sichtbar. Fehlende Sitzungswerte erscheinen als Strich."));
   h += String("<details><summary>") + tr("Kacheln bei angestecktem Fahrzeug") + "</summary>";
   static const char* const tileSlots[] = {TR_KEY("Kachel links"), TR_KEY("Kachel Mitte"), TR_KEY("Kachel rechts")};
   static const char* const tileChoices[LP_TILE_COUNT] = {

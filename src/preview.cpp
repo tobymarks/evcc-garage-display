@@ -212,6 +212,8 @@ bool preview::scene(const char* name, EvccState& p, bool& stale) {
   } else {
     return false;
   }
+  if (p.chargedEnergy > 0)
+    p.sessionTileFields = EvccState::SessionEnergy | EvccState::SessionDuration | EvccState::SessionSolar;
   return true;
 }
 
