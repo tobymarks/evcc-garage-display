@@ -98,8 +98,21 @@ jobs:
             node tests/solar_preview.js
           fi
 
+      - name: Befehlsweitergabe und Host-Speicherbudget prüfen
+        env:
+          CHECK_MUTATION: '1'
+        run: python3 tests/command_slot_probe.py
+
       - name: LVGL-Touch- und Layouttests ausführen
         run: bash tools/sim/test_stop.sh .pio/libdeps/panel/lvgl "$RUNNER_TEMP/evcc-lvgl-tests"
+
+      - name: ELF-Speicherlayout für den Vergleich sichern (nur Testentwurf)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: panel-test-elf
+          path: .pio/build/panel/firmware.elf
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Testfirmware hochladen
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
