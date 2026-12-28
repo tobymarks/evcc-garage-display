@@ -51,18 +51,28 @@ struct PlanRequest {
 struct Slot {
   uint32_t wantedId = 0;  // 0 = nichts zu tun
   uint32_t session = 0;
+  CommandStatus done;
+};
+struct VehicleRequest {
+  char name[VEHICLE_NAME_LEN];
+};
+struct LimitRequest {
+  bool energy;  // Limit in kWh statt in Prozent
+  float value;
+};
+// Je Ladepunkt genau ein Nutzdatenfeld pro Befehlsart.
+struct Payloads {
   ChargeMode mode = ChargeMode::None;
-  bool on = false;
-  char vehicle[VEHICLE_NAME_LEN] = "";
-  bool limitEnergy = false;  // Limit in kWh statt in Prozent
-  float limit = 0;
+  bool boost = false;
+  VehicleRequest vehicle{};
+  LimitRequest limit{};
   Co2Request co2{};
   PriceRequest price{};
   PhasesRequest phases{};
   PlanRequest plan{};
-  CommandStatus done;
 };
 static Slot slots[(int)Command::Count][MAX_LOADPOINTS];
+static Payloads payloads[MAX_LOADPOINTS];
 static uint32_t nextId = 0;
 static TaskHandle_t taskHandle;
 
@@ -505,44 +515,49 @@ static void task(void*) {
   for (;;) {
     for (int c = 0; c < (int)Command::Count; c++) {
       for (uint8_t i = 0; i < lpCount; i++) {
-        Slot& slot = slots[c][i];
-        xSemaphoreTake(lock, portMAX_DELAY);
-        const uint32_t id = slot.wantedId;
-        const uint32_t session = slot.session;
-        const ChargeMode mode = slot.mode;
-        const bool on = slot.on;
-        char vehicle[VEHICLE_NAME_LEN];
-        strlcpy(vehicle, slot.vehicle, sizeof(vehicle));
-        const bool limitEnergy = slot.limitEnergy;
-        const float limit = slot.limit;
-        const Co2Request co2 = slot.co2;
-        const PriceRequest price = slot.price;
-        const PhasesRequest phases = slot.phases;
-        const PlanRequest plan = slot.plan;
-        slot.wantedId = 0;
-        xSemaphoreGive(lock);
-        if (!id) continue;
-
-        bool ok = false;
-        if (WiFi.status() == WL_CONNECTED && allowTouchDispatch(session)) {
-          switch ((Command)c) {
-            case Command::Mode: ok = setMode(i, mode); break;
-            case Command::Boost: ok = setBoost(i, on); break;
-            case Command::Vehicle: ok = setVehicle(i, vehicle); break;
-            case Command::Limit: ok = setLimit(i, limitEnergy, limit); break;
-            case Command::Co2: ok = setCo2(i, co2, session); break;
-            case Command::Price: ok = setPrice(i, price, session); break;
-            case Command::Phases: ok = setPhases(i, phases, session); break;
-            case Command::Plan: ok = setPlan(i, plan, session); break;
-            default: break;
+        const auto dispatch = [&](auto member, auto call) {
+          Slot& slot = slots[c][i];
+          xSemaphoreTake(lock, portMAX_DELAY);
+          const uint32_t id = slot.wantedId;
+          if (!id) {
+            xSemaphoreGive(lock);
+            return;
           }
-          lastPoll = 0;  // sofort neuen Zustand holen
+          const uint32_t session = slot.session;
+          const auto value = payloads[i].*member;
+          slot.wantedId = 0;
+          xSemaphoreGive(lock);
+
+          bool ok = false;
+          if (WiFi.status() == WL_CONNECTED && allowTouchDispatch(session)) {
+            ok = call(value, session);
+            lastPoll = 0;  // sofort neuen Zustand holen
+          }
+          xSemaphoreTake(lock, portMAX_DELAY);
+          slot.done.id = id;
+          slot.done.result = ok ? CommandResult::Ok : CommandResult::Failed;
+          slot.done.doneMs = millis();
+          xSemaphoreGive(lock);
+        };
+        switch ((Command)c) {
+          case Command::Mode:
+            dispatch(&Payloads::mode, [&](ChargeMode value, uint32_t) { return setMode(i, value); }); break;
+          case Command::Boost:
+            dispatch(&Payloads::boost, [&](bool value, uint32_t) { return setBoost(i, value); }); break;
+          case Command::Vehicle:
+            dispatch(&Payloads::vehicle, [&](const VehicleRequest& value, uint32_t) { return setVehicle(i, value.name); }); break;
+          case Command::Limit:
+            dispatch(&Payloads::limit, [&](const LimitRequest& value, uint32_t) { return setLimit(i, value.energy, value.value); }); break;
+          case Command::Co2:
+            dispatch(&Payloads::co2, [&](const Co2Request& value, uint32_t session) { return setCo2(i, value, session); }); break;
+          case Command::Price:
+            dispatch(&Payloads::price, [&](const PriceRequest& value, uint32_t session) { return setPrice(i, value, session); }); break;
+          case Command::Phases:
+            dispatch(&Payloads::phases, [&](const PhasesRequest& value, uint32_t session) { return setPhases(i, value, session); }); break;
+          case Command::Plan:
+            dispatch(&Payloads::plan, [&](const PlanRequest& value, uint32_t session) { return setPlan(i, value, session); }); break;
+          default: break;
         }
-        xSemaphoreTake(lock, portMAX_DELAY);
-        slot.done.id = id;
-        slot.done.result = ok ? CommandResult::Ok : CommandResult::Failed;
-        slot.done.doneMs = millis();
-        xSemaphoreGive(lock);
       }
     }
     if (WiFi.status() == WL_CONNECTED && (lastPoll == 0 || millis() - lastPoll >= POLL_INTERVAL_MS)) {
@@ -623,14 +638,14 @@ bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar, circ
   return changed;
 }
 
-// Trägt den Befehl ein; der Aufrufer hat die Werte im Slot unter dem Lock gesetzt
-static uint32_t request(Command command, uint8_t index, uint32_t session, void (*fill)(Slot&, const void*),
-                        const void* value) {
+// Veröffentlicht Nutzdaten und Metadaten zusammen unter dem Lock.
+template <typename T>
+static uint32_t request(Command command, uint8_t index, uint32_t session, T Payloads::*member, const T& value) {
   if (index >= lpCount) return 0;
   xSemaphoreTake(lock, portMAX_DELAY);
   Slot& slot = slots[(int)command][index];
   slot.session = session;
-  fill(slot, value);
+  payloads[index].*member = value;
   if (++nextId == 0) nextId = 1;  // 0 heißt "nichts zu tun"
   const uint32_t id = slot.wantedId = nextId;
   xSemaphoreGive(lock);
@@ -638,57 +653,43 @@ static uint32_t request(Command command, uint8_t index, uint32_t session, void (
 }
 
 uint32_t evcc::requestMode(uint8_t index, ChargeMode mode, uint32_t session) {
-  return request(Command::Mode, index, session, [](Slot& s, const void* v) { s.mode = *(const ChargeMode*)v; }, &mode);
+  return request(Command::Mode, index, session, &Payloads::mode, mode);
 }
 
 uint32_t evcc::requestBoost(uint8_t index, bool on, uint32_t session) {
-  return request(Command::Boost, index, session, [](Slot& s, const void* v) { s.on = *(const bool*)v; }, &on);
+  return request(Command::Boost, index, session, &Payloads::boost, on);
 }
 
 uint32_t evcc::requestVehicle(uint8_t index, const char* name, uint32_t session) {
-  return request(
-      Command::Vehicle, index, session,
-      [](Slot& s, const void* v) { strlcpy(s.vehicle, (const char*)v, sizeof(s.vehicle)); }, name ? name : "");
+  VehicleRequest change{};
+  strlcpy(change.name, name ? name : "", sizeof(change.name));
+  return request(Command::Vehicle, index, session, &Payloads::vehicle, change);
 }
 
 uint32_t evcc::requestLimit(uint8_t index, bool energy, float value, uint32_t session) {
-  struct Limit {
-    bool energy;
-    float value;
-  } limit = {energy, value};
-  return request(
-      Command::Limit, index, session,
-      [](Slot& s, const void* v) {
-        s.limitEnergy = ((const Limit*)v)->energy;
-        s.limit = ((const Limit*)v)->value;
-      },
-      &limit);
+  return request(Command::Limit, index, session, &Payloads::limit, LimitRequest{energy, value});
 }
 
 uint32_t evcc::requestCo2(uint8_t index, double before, int value, uint32_t session) {
   const Co2Request change{before, value, millis()};
-  return request(Command::Co2, index, session, [](Slot& s, const void* v) { s.co2 = *static_cast<const Co2Request*>(v); },
-                 &change);
+  return request(Command::Co2, index, session, &Payloads::co2, change);
 }
 
 uint32_t evcc::requestPrice(uint8_t index, const pricelimit::Limit& before, int milli, uint32_t session) {
   const PriceRequest change{before, milli, millis()};
-  return request(Command::Price, index, session,
-                 [](Slot& s, const void* v) { s.price = *static_cast<const PriceRequest*>(v); }, &change);
+  return request(Command::Price, index, session, &Payloads::price, change);
 }
 
 uint32_t evcc::requestPhases(uint8_t index, int before, int value, uint32_t session) {
   const PhasesRequest change{before, value, millis()};
-  return request(Command::Phases, index, session,
-                 [](Slot& s, const void* v) { s.phases = *static_cast<const PhasesRequest*>(v); }, &change);
+  return request(Command::Phases, index, session, &Payloads::phases, change);
 }
 
 uint32_t evcc::requestPlan(uint8_t index, const chargeplan::Plan& before, const chargeplan::Plan& target,
                            const char* vehicle, uint32_t session) {
   PlanRequest change{before, target, "", millis()};
   strlcpy(change.vehicle, vehicle, sizeof(change.vehicle));
-  return request(Command::Plan, index, session,
-                 [](Slot& s, const void* v) { s.plan = *static_cast<const PlanRequest*>(v); }, &change);
+  return request(Command::Plan, index, session, &Payloads::plan, change);
 }
 
 CommandStatus evcc::status(Command command, uint8_t index) {

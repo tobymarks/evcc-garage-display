@@ -62,7 +62,7 @@ uint32_t requestPhases(uint8_t, int, int, uint32_t);
 uint32_t requestPlan(uint8_t, const chargeplan::Plan&, const chargeplan::Plan&, const char*, uint32_t);
 CommandStatus status(Command, uint8_t);
 }
-static int modeCalls = 0, boostCalls = 0, vehicleCalls = 0;
+static int modeCalls = 0, boostCalls = 0, vehicleCalls = 0, payloadCalls = 0;
 static uint32_t replaced = 0, newest = 0;
 static bool setMode(uint8_t index, ChargeMode mode) {
   assert(!locked);
@@ -83,11 +83,27 @@ static bool setBoost(uint8_t index, bool value) { assert(!locked && index == 0 &
 static bool setVehicle(uint8_t index, const char* value) {
   assert(!locked && index == 0 && std::strcmp(value, "last") == 0); ++vehicleCalls; return true;
 }
-static bool setLimit(uint8_t, bool, float) { assert(false); return false; }
-static bool setCo2(uint8_t, const Co2Request&, uint32_t) { assert(false); return false; }
-static bool setPrice(uint8_t, const PriceRequest&, uint32_t) { assert(false); return false; }
-static bool setPhases(uint8_t, const PhasesRequest&, uint32_t) { assert(false); return false; }
-static bool setPlan(uint8_t, const PlanRequest&, uint32_t) { assert(false); return false; }
+static bool setLimit(uint8_t i, bool energy, float value) {
+  assert(!locked && i == 1 && energy && value == 12.5f); ++payloadCalls; return true;
+}
+static bool setCo2(uint8_t i, const Co2Request& r, uint32_t session) {
+  assert(!locked && i == 0 && session == 22 && r.before == 135.5 && r.value == 220 && r.requestedMs == 42);
+  ++payloadCalls; return true;
+}
+static bool setPrice(uint8_t i, const PriceRequest& r, uint32_t session) {
+  assert(!locked && i == 1 && session == 22 && r.before.supported && r.before.set && r.before.value == .125);
+  assert(r.milli == -15 && r.requestedMs == 42); ++payloadCalls; return true;
+}
+static bool setPhases(uint8_t i, const PhasesRequest& r, uint32_t session) {
+  assert(!locked && i == 0 && session == 22 && r.before == 3 && r.value == 1 && r.requestedMs == 42);
+  ++payloadCalls; return true;
+}
+static bool setPlan(uint8_t i, const PlanRequest& r, uint32_t session) {
+  assert(!locked && i == 1 && session == 22 && r.requestedMs == 42 && std::strcmp(r.vehicle, "example") == 0);
+  assert(r.before.supported && r.before.soc && r.before.time == 2300000000LL && r.before.goal == 70);
+  assert(r.target.supported && !r.target.soc && r.target.time == 2400000000LL && r.target.goal == 22.5f);
+  ++payloadCalls; return true;
+}
 '''
 
 cases = r'''
@@ -103,6 +119,15 @@ int main() {
   const auto boost = requestBoost(0, true, 22);
   requestVehicle(0, "first", 11);
   const auto vehicle = requestVehicle(0, "last", 22);
+  now = 42;
+  const auto limit = requestLimit(1, true, 12.5f, 22);
+  const auto co2 = requestCo2(0, 135.5, 220, 22);
+  const auto price = requestPrice(1, {true, true, .125}, -15, 22);
+  const auto phases = requestPhases(0, 3, 1, 22);
+  char planVehicle[] = "example";
+  const auto plan = requestPlan(1, {true, true, 2300000000LL, 70},
+                               {true, false, 2400000000LL, 22.5f}, planVehicle, 22);
+  planVehicle[0] = 'X';  // the queued command must own its copy
   assert(skipped != 0 && first != skipped && other != first);
   assert(requestMode(2, ChargeMode::Off, 22) == 0);
   expect(Command::Mode, 2, 0, CommandResult::None, 0);
@@ -114,6 +139,12 @@ int main() {
   expect(Command::Mode, 1, other, CommandResult::Ok, 100);
   expect(Command::Boost, 0, boost, CommandResult::Ok, 100);
   expect(Command::Vehicle, 0, vehicle, CommandResult::Ok, 100);
+  assert(payloadCalls == 5);
+  expect(Command::Limit, 1, limit, CommandResult::Ok, 100);
+  expect(Command::Co2, 0, co2, CommandResult::Ok, 100);
+  expect(Command::Price, 1, price, CommandResult::Ok, 100);
+  expect(Command::Phases, 0, phases, CommandResult::Ok, 100);
+  expect(Command::Plan, 1, plan, CommandResult::Ok, 100);
   now = 200;
   scan();
   assert(modeCalls == 3 && boostCalls == 1 && vehicleCalls == 1);
@@ -133,7 +164,8 @@ int main() {
   scan();
   expect(Command::Mode, 0, offline, CommandResult::Failed, 400);
   assert(!locked && modeCalls == 3);
-  std::puts("command mailbox: overwrite/isolation, in-flight completion, PIN session, offline and ID wrap passed");
+  std::printf("command mailbox: all 8 payloads, overwrite/isolation, in-flight completion, PIN session, offline and ID wrap passed; %zu bytes\n", mailboxBytes);
+  if (mailboxBytes > 2500) { std::fputs("command mailbox exceeds 2500 byte host budget\n", stderr); return 1; }
 }
 '''
 
@@ -144,9 +176,10 @@ translation_unit = '\n'.join([
     next(line for line in config.splitlines() if line.startswith('#define MAX_LOADPOINTS ')),
     between(header, 'enum class CommandResult', '// Verlauf der Abfragen'),
     between(source, 'struct Co2Request', 'static TaskHandle_t taskHandle;'),
+    'static constexpr auto mailboxBytes = sizeof(slots) + sizeof(payloads);',
     stubs,
     'static void scan() { [[maybe_unused]] uint32_t lastPoll = 1;\n' + scan + '}\n',
-    between(source, 'static uint32_t request(Command', 'uint32_t evcc::stackFree()'),
+    between(source, 'template <typename T>\nstatic uint32_t request(Command', 'uint32_t evcc::stackFree()'),
     cases,
 ])
 
