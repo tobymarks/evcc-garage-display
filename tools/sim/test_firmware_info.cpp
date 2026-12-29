@@ -121,6 +121,7 @@ int main(int argc, char**) {
   lv_display_set_flush_cb(disp, [](lv_display_t* d, const lv_area_t*, uint8_t*) { lv_display_flush_ready(d); });
   auto* input = lv_indev_create();
   lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
+  lv_indev_set_long_press_time(input, SETTINGS_LONG_PRESS_MS);
   lv_indev_set_read_cb(input, pointer);
   ui::begin([](ChargeMode) { ++changes; }, [] { ++settings; }, [](int d) { pages += d; }, [] { ++changes; },
             [] { ++changes; }, [](bool, float) { ++changes; }, [](double, int) { ++changes; },
@@ -157,7 +158,7 @@ int main(int argc, char**) {
     assert(version() && "enabled downward header swipe must show the installed build");
     assertLayout(english);
     assert(changes == 0 && settings == 0 && pages == 0);
-    tap(title, 700);
+    tap(title, SETTINGS_LONG_PRESS_MS + 200);
     tap(boost);
     tap({160, 410});
     drag(title, -130, 0);
@@ -170,6 +171,8 @@ int main(int argc, char**) {
     tap(title);
     assert(!version() && changes == 0 && settings == 0 && pages == 0);
     drag(title, 0, 130, 700);
+    assert(!version() && settings == 0);
+    drag(title, 0, 130, SETTINGS_LONG_PRESS_MS + 200);
     assert(!version() && settings == 1);
     drag(title, -130, 0);
     assert(!version() && pages == count - 1);
@@ -213,7 +216,7 @@ int main(int argc, char**) {
   const auto generation = locked.generation();
   drag(title, 0, 130);
   assert(version() && !ui::pinDialogOpen() && !locked.allows(ticks));
-  tap(title, 700);
+  tap(title, SETTINGS_LONG_PRESS_MS + 200);
   tap(center(closeButton(english)));
   assert(!version() && !ui::pinDialogOpen() && locked.generation() == generation);
   tap(title);
