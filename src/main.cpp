@@ -996,6 +996,7 @@ static void updateState() {
     v.phasesButton = !preview && settings::get().phaseSwitch;
     v.pinSetup = !preview && settings::get().touchPinSetup;
     v.firmwareInfo = !preview && settings::get().firmwareInfo;
+    v.firmwareInfoPreview = previewSession.firmwareInfo(nowMs);
     v.pendingPhases = !preview && pending(Command::Phases, current).active;
     v.loadpoint = current;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
@@ -1092,7 +1093,8 @@ static void handlePreview() {
   previewBoost = !strncmp(web.arg("s").c_str(), "boost", 5);
   previewLimit = web.arg("s") == "limitsoc" || web.arg("s") == "limitkwh";
   previewDark = web.hasArg("dark") ? web.arg("dark").toInt() != 0 : -1;
-  previewAsk = !overviewPreview && web.hasArg("ask") && web.arg("ask").toInt() != 0;  // Weihnachtsgruß, zeigt dazu die Deko
+  const bool firmwareInfo = preview::firmwareInfoScene(name.c_str());
+  previewAsk = !overviewPreview && !firmwareInfo && web.hasArg("ask") && web.arg("ask").toInt() != 0;
   previewDeco = web.hasArg("deco") ? web.arg("deco").toInt() != 0 : previewAsk ? 1 : -1;
   previewFly = !previewSolar && p.connected && p.charging;
   for (int8_t& c : previewSolarCfg) c = -1;
@@ -1113,7 +1115,7 @@ static void handlePreview() {
     previewSolarCfg[0] = on ? SOLAR_BIG_SURPLUS : SOLAR_BIG_PV;
     previewSolarCfg[1] = on ? SOLAR_MID_FLOW : SOLAR_MID_PLANTS;
   }
-  previewSession.begin(millis(), overviewScene);
+  previewSession.begin(millis(), overviewScene, firmwareInfo);
   lastActivity = millis();
   dirty = true;
   web.send(200, "text/plain", "Vorschau aktiv fuer 60 s\n");

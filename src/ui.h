@@ -45,6 +45,7 @@ struct UiView {
   int64_t now = 0;                      // Unixzeit, 0 = Uhrzeit unbekannt
   bool pinSetup = false;                // Titel antippen richtet eine Touch-PIN ein (Einstellung)
   bool firmwareInfo = false;
+  bool firmwareInfoPreview = false;  // test-only, honored only in a read-only view
   // Auf der Solarseite liefert state nur die Hausdaten
   bool solar = false;
   bool loadManagement = false;

@@ -441,9 +441,18 @@ static void closeFirmwareInfo() {
   headerOrigin.y = -1;
   if (!infoShade) return;
   // Auch beim Ausschalten der Option mit Finger auf der Karte nicht in die Ansicht darunter klicken.
-  if (lv_indev_get_state(infoInput) == LV_INDEV_STATE_PRESSED) lv_indev_wait_release(infoInput);
+  if (infoInput) {
+    if (lv_indev_get_state(infoInput) == LV_INDEV_STATE_PRESSED) lv_indev_wait_release(infoInput);
+  } else {
+    // The test preview has no opening touch; consume any pointer still on the shade.
+    for (auto* p = lv_indev_get_next(nullptr); p; p = lv_indev_get_next(p)) {
+      if (lv_indev_get_type(p) == LV_INDEV_TYPE_POINTER && lv_indev_get_state(p) == LV_INDEV_STATE_PRESSED)
+        lv_indev_wait_release(p);
+    }
+  }
   lv_obj_delete(infoShade);
   infoShade = nullptr;
+  infoInput = nullptr;
   deco::setCovered(false);
 }
 
@@ -477,7 +486,8 @@ static void showFirmwareInfo(lv_indev_t* input) {
   auto* caption = makeLabel(close, &font_24);
   lv_label_set_text_static(caption, tr("Schließen"));
   lv_obj_center(caption);
-  lv_obj_add_event_cb(close, [](lv_event_t*) { closeFirmwareInfo(); }, LV_EVENT_CLICKED, nullptr);
+  if (input) lv_obj_add_event_cb(close, [](lv_event_t*) { closeFirmwareInfo(); }, LV_EVENT_CLICKED, nullptr);
+  else lv_obj_remove_flag(close, LV_OBJ_FLAG_CLICKABLE);
   deco::setCovered(true);
 }
 
@@ -2779,7 +2789,8 @@ static void renderOverview(const UiView& v) {
 }
 
 void ui::render(const UiView& v) {
-  if (!v.firmwareInfo) closeFirmwareInfo();
+  const bool infoPreview = v.readOnly && v.firmwareInfoPreview && !v.solar && !v.overview && !v.loadManagement;
+  if (infoPreview ? infoInput != nullptr : !v.firmwareInfo || (infoShade && !infoInput)) closeFirmwareInfo();
   const bool pageChanged = hasLastView && v.page != lastView.page;
   const bool viewChanged = pageChanged || v.solar != lastView.solar || v.overview != lastView.overview ||
                            v.loadManagement != lastView.loadManagement;
@@ -2963,6 +2974,8 @@ void ui::render(const UiView& v) {
   // Beim Stoppen bleibt der zuletzt abgefragte Modus aktiv, bis evcc „off“ meldet.
   const bool pending = v.pendingMode != ChargeMode::None && v.pendingMode != ChargeMode::Off;
   renderSegments(pending ? v.pendingMode : s.mode, pending);
+  if (infoPreview && !infoShade && lv_screen_active() == scrMain && pickPage == Picker::Closed && !askOpen())
+    showFirmwareInfo(nullptr);
 }
 
 void ui::setNight(bool value) {

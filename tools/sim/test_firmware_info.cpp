@@ -7,6 +7,7 @@
 #include "fw_version.h"
 #include "icons.h"
 #include "lang.h"
+#include "preview.h"
 #include "touch_pin.h"
 #include "ui.h"
 
@@ -254,5 +255,78 @@ int main(int argc, char**) {
   assert(!version());
   drag(title, 0, 130);
   assert(!version());
+  EvccState fixture;
+  bool stale = true;
+  assert(preview::scene("e61firmware", fixture, stale) && "E61 fixture must be recognized");
+  assert(fixture.valid && !stale && fixture.smartCostCo2);
+  assert(preview::firmwareInfoScene("e61firmware") && !preview::firmwareInfoScene("lowco2"));
+  static constexpr char longTitle[] = "E61 Garage mit langem Namen X";
+  static_assert(sizeof longTitle <= sizeof fixture.title);
+  memcpy(fixture.title, longTitle, sizeof longTitle);
+  preview::Session session;
+  auto renderPreview = [&] {
+    auto sample = view;
+    sample.readOnly = session.active(ticks);
+    sample.firmwareInfoPreview = session.firmwareInfo(ticks);
+    if (sample.readOnly) {
+      sample.state = fixture;
+      sample.stale = stale;
+      sample.wifiConnected = true;
+    }
+    ui::render(sample);
+  };
+  auto invalid = view;
+  invalid.firmwareInfoPreview = true;
+  ui::render(invalid);
+  assert(!version());
+
+  ui::showMain();
+  touch(false);
+  auto* previewScreen = lv_screen_active();
+  const auto baselineChildren = lv_obj_get_child_count(previewScreen);
+  changes = settings = pages = 0;
+  session.begin(ticks, preview::OverviewScene::None, true);
+  ui::setNight(false);
+  renderPreview();
+  assert(lv_screen_active() == previewScreen);
+  assert(session.firmwareInfo(ticks));
+  assert(version() && "preview initially shows the card");
+  assertLayout(english);
+  const auto light = lv_obj_get_style_bg_color(lv_obj_get_parent(version()), LV_PART_MAIN);
+  ui::setNight(true);
+  assert(version() && "preview remains visible after a theme switch");
+  assertLayout(english);
+  assert(!lv_color_eq(light, lv_obj_get_style_bg_color(lv_obj_get_parent(version()), LV_PART_MAIN)));
+  assert(!lv_obj_has_flag(closeButton(english), LV_OBJ_FLAG_CLICKABLE));
+  tap(center(closeButton(english)));
+  tap(title, SETTINGS_LONG_PRESS_MS + 200);
+  tap({160, 410});
+  drag(title, -130, 0);
+  assert(version() && changes == 0 && settings == 0 && pages == 0 && !ui::pinDialogOpen());
+
+  // Reset during a press, then switch to an ordinary preview and finally expire.
+  point = title;
+  touch(true);
+  session.end();
+  renderPreview();
+  touch(false);
+  assert(!version() && !ui::pinDialogOpen());
+  session.begin(ticks, preview::OverviewScene::None, true);
+  renderPreview();
+  assert(version());
+  session.begin(ticks, preview::OverviewScene::None);
+  renderPreview();
+  assert(session.active(ticks) && !version());
+  const auto started = ticks;
+  session.begin(started, preview::OverviewScene::None, true);
+  ticks = started + PREVIEW_DURATION_MS - 1;
+  renderPreview();
+  assert(version());
+  ++ticks;
+  assert(session.expired(ticks));
+  renderPreview();
+  assert(!version() && lv_obj_get_child_count(previewScreen) == baselineChildren);
+  assert(!ui::pinDialogOpen() && locked.generation() == generation && !locked.allows(ticks));
+  assert(changes == 0 && settings == 0 && pages == 0);
   std::printf("Firmware info pointer/layout checks passed (%s)\n", english ? "EN" : "DE");
 }

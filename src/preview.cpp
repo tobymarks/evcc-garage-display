@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|cheap|lowco2|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing";
+const char* const preview::NAMES = "charging|solar|fast|nocar|nocarlow|nocarfull|night|evening|priority|nightfast|waiting|cheap|lowco2|limit|boostready|boost|start|off|stale|heating|heatingdone|limitsoc|limitkwh|pv|pvmulti|pvnight|pvsummer|pvold|overview|overviewmissing|e61firmware";
 
 preview::OverviewScene preview::overviewScene(const char* name) {
   if (!strcmp(name, "overview")) return OverviewScene::Reported;
@@ -50,7 +50,10 @@ static void house(EvccState& p, float pv, float home, float battery, float grid)
   p.solarTomorrow = 8200;
 }
 
+bool preview::firmwareInfoScene(const char* name) { return !strcmp(name, "e61firmware"); }
+
 bool preview::scene(const char* name, EvccState& p, bool& stale) {
+  if (firmwareInfoScene(name)) name = "lowco2";
   p = EvccState();
   p.valid = true;
   strncpy(p.title, "Garage", sizeof(p.title) - 1);
