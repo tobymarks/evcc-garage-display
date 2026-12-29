@@ -89,6 +89,7 @@ jobs:
           "$build/loadpoint-overview"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc -Itools/sim/stub tests/overview_preview.cpp src/preview.cpp -o "$build/overview-preview"
           "$build/overview-preview"
+          node tests/settings_versions.js
           # Diese Tests kommen mit den jeweiligen Display-PRs hinzu.
           if [[ -f tests/backlight.cpp ]]; then
             c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/backlight.cpp -o "$build/backlight"

@@ -1611,7 +1611,8 @@ const t=setInterval(async()=>{const end=x=>{clearInterval(t);u.disabled=false;if
 if(++n>120)return end('{{Keine Antwort vom Display. Bitte Seite neu laden.}}');
 let x;try{x=await(await fetch('/update')).text()}catch(e){return say('{{Das Display startet neu …}}')}
 const v=(x.match(/^Firmware (.*)$/m)||[])[1],r=(x.match(/^Letzte Prüfung: (.*)$/m)||[])[1]||'';
-if(v&&v!=v0){document.getElementById('fwv').textContent=v;return end('{{Aktualisiert auf Version %s.}}'.replace('%s',v))}
+if(v&&v!=v0){document.getElementById('fwv-top').textContent=document.getElementById('fwv').textContent=v;
+return end('{{Aktualisiert auf Version %s.}}'.replace('%s',v))}
 if(r=='läuft …'||r=='noch nicht geprüft')say('{{Suche nach einer neuen Version …}}');
 else if(r.startsWith('Installation')||r.startsWith('neue Version')||r.includes('installiert'))
 say('{{Neue Version wird installiert, danach startet das Display neu …}}');
@@ -1715,6 +1716,9 @@ static void handleSettings() {
   } else {
     h += String("<p class=\"st bad\">") + tr("Noch keine Antwort von evcc. Stimmen Adresse und Port?") + "</p>";
   }
+  h += String("<p class=\"hint\">") + tr("Installierte Display-Firmware:") +
+       " <span id=\"fwv-top\">" FW_VERSION "</span> · <a href=\"" PROJECT_URL "neuerungen.html\" target=\"_blank\" rel=\"noopener\">" +
+       tr("Neuerungen") + "</a></p>";
   h += String("<div class=\"row\"><div><label for=\"host\">") + tr("evcc-Adresse") +
        "</label><input id=\"host\" name=\"host\" required "
        "autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" value=\"" + htmlEscape(s.evccHost) + "\"></div>";
