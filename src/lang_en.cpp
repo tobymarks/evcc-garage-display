@@ -277,6 +277,8 @@ static const lang::Pair PAIRS[] = {
     {"evcc antwortet nicht mehr, zuletzt vor %lu Minuten. Läuft evcc, stimmen Adresse und Port?",
      "evcc has stopped responding; last response %lu minutes ago. Is evcc running, and are address and port correct?"},
     {"Noch keine Antwort von evcc. Stimmen Adresse und Port?", "No response from evcc yet. Are address and port correct?"},
+    {"Installierte Display-Firmware:", "Installed display firmware:"},
+    {"Neuerungen", "Release notes"},
     {"Die Nummern aus evcc in Wischreihenfolge eingeben, z. B. 2,1.",
      "Enter the charging point numbers from evcc in swipe order, e.g. 2,1."},
     {"Ladepunkt %u gibt es in evcc nicht.", "Charging point %u does not exist in evcc."},
