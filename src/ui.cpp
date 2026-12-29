@@ -290,6 +290,11 @@ static lv_obj_t* lblMsgIcon;
 static lv_obj_t* lblMsgTitle;
 static lv_obj_t* lblMsgText;
 static lv_obj_t* lblMsgVersion;
+static lv_obj_t* infoShade;
+static lv_indev_t* infoInput;
+static lv_point_t headerOrigin{0, -1};  // ungültig, bis eine Berührung oben beginnt
+static uint32_t headerPressAt;
+static bool askOpen();
 
 // Gleiche Vorschubbreite für die Ziffern in Uhr und Hausakku-Anzeige.
 static bool headerGlyph(const lv_font_t*, lv_font_glyph_dsc_t* glyph, uint32_t letter, uint32_t next) {
@@ -432,11 +437,84 @@ static void bounce(int dir) {
   lv_anim_start(&a);
 }
 
+static void closeFirmwareInfo() {
+  headerOrigin.y = -1;
+  if (!infoShade) return;
+  // Auch beim Ausschalten der Option mit Finger auf der Karte nicht in die Ansicht darunter klicken.
+  if (lv_indev_get_state(infoInput) == LV_INDEV_STATE_PRESSED) lv_indev_wait_release(infoInput);
+  lv_obj_delete(infoShade);
+  infoShade = nullptr;
+  deco::setCovered(false);
+}
+
+static void showFirmwareInfo(lv_indev_t* input) {
+  infoInput = input;
+  infoShade = makeBox(scrMain);
+  lv_obj_set_size(infoShade, LV_PCT(100), LV_PCT(100));
+  lv_obj_remove_flag(infoShade, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_style_bg_color(infoShade, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(infoShade, LV_OPA_80, 0);
+  lv_obj_t* card = makeBox(infoShade);
+  lv_obj_set_size(card, 400, 220);
+  lv_obj_center(card);
+  lv_obj_set_style_radius(card, 16, 0);
+  lv_obj_set_style_bg_color(card, theme->box, 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_text_color(card, theme->text, 0);
+  auto* title = makeLabel(card, &font_24);
+  lv_label_set_text_static(title, tr("Installierte Display-Firmware"));
+  lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 25);
+  auto* version = makeLabel(card, &font_24);
+  lv_label_set_text_static(version, FW_VERSION);
+  lv_obj_align(version, LV_ALIGN_TOP_MID, 0, 77);
+  auto* close = makeBox(card);
+  lv_obj_set_size(close, 208, 60);
+  lv_obj_align(close, LV_ALIGN_BOTTOM_MID, 0, -20);
+  lv_obj_set_style_radius(close, 12, 0);
+  lv_obj_set_style_bg_color(close, theme->activeBg, 0);
+  lv_obj_set_style_bg_opa(close, LV_OPA_COVER, 0);
+  lv_obj_set_style_text_color(close, theme->activeFg, 0);
+  auto* caption = makeLabel(close, &font_24);
+  lv_label_set_text_static(caption, tr("Schließen"));
+  lv_obj_center(caption);
+  lv_obj_add_event_cb(close, [](lv_event_t*) { closeFirmwareInfo(); }, LV_EVENT_CLICKED, nullptr);
+  deco::setCovered(true);
+}
+
+void ui::notePointerDown(lv_indev_t* input, int x, int y) {
+  headerOrigin.y = -1;
+  if (!lastView.firmwareInfo || lv_screen_active() != scrMain || infoShade || pickPage != Picker::Closed || askOpen()) return;
+  // Dieselbe Drehung von Panel- zu Bildschirmkoordinaten wie im LVGL-Pointer.
+  auto* disp = lv_indev_get_display(input);
+  const int w = lv_display_get_horizontal_resolution(disp);
+  const int h = lv_display_get_vertical_resolution(disp);
+  switch (lv_display_get_rotation(disp)) {
+    case LV_DISPLAY_ROTATION_90:  headerOrigin = {w - 1 - y, x}; break;
+    case LV_DISPLAY_ROTATION_180: headerOrigin = {w - 1 - x, h - 1 - y}; break;
+    case LV_DISPLAY_ROTATION_270: headerOrigin = {y, h - 1 - x}; break;
+    default:                      headerOrigin = {x, y}; break;
+  }
+  headerPressAt = lv_tick_get();
+}
+
 static void onGesture(lv_event_t*) {
   modePress.active = false;
-  if (!hasLastView || lastView.pageCount < 2) return;
+  if (!hasLastView) return;
   lv_indev_t* indev = lv_indev_active();
+  if (!indev) return;
   const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+  if (dir == LV_DIR_BOTTOM && lastView.firmwareInfo && !infoShade && pickPage == Picker::Closed && !askOpen() &&
+      headerOrigin.y >= 0 && headerOrigin.y < HEADER_H && lv_tick_elaps(headerPressAt) < 500) {
+    lv_point_t p;
+    lv_indev_get_point(indev, &p);
+    if (p.y - headerOrigin.y > 2 * abs(p.x - headerOrigin.x)) {
+      headerOrigin.y = -1;
+      lv_indev_wait_release(indev);  // weder Titeltipp (PIN) noch Boost-Klick beim Loslassen
+      showFirmwareInfo(indev);
+      return;
+    }
+  }
+  if (lastView.pageCount < 2) return;
   if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
   lv_indev_wait_release(indev);  // kein Klick auf eine Modustaste, wenn das Wischen dort begann
   const int delta = dir == LV_DIR_LEFT ? 1 : -1;
@@ -977,6 +1055,7 @@ static int sleighLane() {
 static void buildMain() {
   scrMain = lv_obj_create(nullptr);
   lv_obj_remove_flag(scrMain, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(scrMain, [](lv_event_t*) { closeFirmwareInfo(); }, LV_EVENT_SCREEN_UNLOAD_START, nullptr);
   // Saisonale Deko: Schnee und Schlitten liegen hinter allem
   deco::createBack(scrMain);
 
@@ -2700,6 +2779,7 @@ static void renderOverview(const UiView& v) {
 }
 
 void ui::render(const UiView& v) {
+  if (!v.firmwareInfo) closeFirmwareInfo();
   const bool pageChanged = hasLastView && v.page != lastView.page;
   const bool viewChanged = pageChanged || v.solar != lastView.solar || v.overview != lastView.overview ||
                            v.loadManagement != lastView.loadManagement;
@@ -2887,6 +2967,7 @@ void ui::render(const UiView& v) {
 
 void ui::setNight(bool value) {
   if (value == night) return;
+  closeFirmwareInfo();
   night = value;
   theme = night ? &DARK : &LIGHT;
   deco::setNight(night);
@@ -2902,6 +2983,7 @@ void ui::setDeco(bool on) {
 }
 
 void ui::setAwake(bool awake) {
+  if (!awake) closeFirmwareInfo();
   if (!awake && touchPin) {
     touchPin->lock();
     closePin();
@@ -2919,7 +3001,7 @@ void ui::chargeStarted() {
 
 bool ui::askDeco() {
   if (touchPin && !touchPin->allows(lv_tick_get())) return false;
-  if (!deco::enabled() || !hasLastView || lastView.overview || lv_screen_active() != scrMain || pickPage != Picker::Closed) return false;
+  if (!deco::enabled() || !hasLastView || lastView.overview || lv_screen_active() != scrMain || pickPage != Picker::Closed || infoShade) return false;
   modePress.active = false;
   lv_obj_update_layout(scrMain);
   if (!askNatural) askNatural = lv_obj_get_height(askCard);  // Text und Schrift ändern sich bis zum Neustart nicht

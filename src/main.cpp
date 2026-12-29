@@ -192,6 +192,8 @@ static bool applySettings(std::function<String(const char*)> value) {
   if (!updateDaily.isEmpty()) s.dailyUpdateCheck = updateDaily == "1";
   const String chargeAwake = value("chargeawake");
   if (!chargeAwake.isEmpty()) s.keepScreenOnWhileCharging = chargeAwake.toInt() != 0;
+  const String firmwareInfo = value("fwinfo");
+  if (!firmwareInfo.isEmpty()) s.firmwareInfo = firmwareInfo == "1";
   // Fehlt im WLAN-Portal – dort bleibt die bisherige Einstellung
   const String boost = value("boost");
   if (!boost.isEmpty()) s.boostButton = boost.toInt() != 0;
@@ -993,6 +995,7 @@ static void updateState() {
     v.now = timeValid() ? time(nullptr) : 0;
     v.phasesButton = !preview && settings::get().phaseSwitch;
     v.pinSetup = !preview && settings::get().touchPinSetup;
+    v.firmwareInfo = !preview && settings::get().firmwareInfo;
     v.pendingPhases = !preview && pending(Command::Phases, current).active;
     v.loadpoint = current;
     strlcpy(v.pendingVehicleTitle, vehicleTargetTitle[current], sizeof(v.pendingVehicleTitle));
@@ -1790,6 +1793,7 @@ static void handleSettings() {
               tr("Eigene Wischseite mit Strom, Leistung und Limits der Stromkreise aus evcc."));
 
   h += String("<h2>") + tr("Bildschirm") + "</h2>";
+  h += toggle("fwinfo", s.firmwareInfo, tr("Firmware-Info am Display"), tr("Von der Kopfzeile nach unten wischen."));
   h += field("startpage", tr("Startseite"),
              tr("Mit einem festen Ladepunkt oder der Solarseite kehrt das Display beim Ausschalten dorthin zurück. "
                 "Bei „Erster Ladepunkt der Liste“ bleibt beim Aufwecken die letzte Seite stehen.")) +

@@ -319,6 +319,10 @@ static const lang::Pair PAIRS[] = {
      "Choose a specific charging point or the solar page to return there when the screen turns off. "
      "With “First charging point in the list”, the display wakes up on the last page you viewed."},
     {"Bildschirm", "Screen"},
+    {"Firmware-Info am Display", "Firmware info on the display"},
+    {"Von der Kopfzeile nach unten wischen.", "Swipe down from the header."},
+    {"Installierte Display-Firmware", "Installed display firmware"},
+    {"Schließen", "Close"},
     {"Aktuelle Anzeige des Displays", "Current screen of the display"},
     {"Aktuelle Anzeige laden", "Load current screen"},
     {"Helligkeit", "Brightness"},

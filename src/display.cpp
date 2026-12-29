@@ -10,6 +10,7 @@
 
 #include "board.h"
 #include "config.h"
+#include "ui.h"
 
 static esp_lcd_panel_handle_t panel = nullptr;
 static uint8_t rotation = 0;  // 0–3, jeweils 90° im Uhrzeigersinn
@@ -247,7 +248,7 @@ static void flushCb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
 
 static void (*newTouchCb)(uint32_t);
 
-static void touchCb(lv_indev_t*, lv_indev_data_t* data) {
+static void touchCb(lv_indev_t* input, lv_indev_data_t* data) {
   uint16_t px, py;
   const bool touched = readTouch(px, py);
   static bool wasTouched = false;
@@ -271,6 +272,7 @@ static void touchCb(lv_indev_t*, lv_indev_data_t* data) {
 
   data->state = touched ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
   if (touched) {
+    if (lv_indev_get_state(input) == LV_INDEV_STATE_RELEASED) ui::notePointerDown(input, px, py);
     // Rohkoordinaten des Panels; LVGL rechnet sie passend zur Drehung um
     data->point.x = px;
     data->point.y = py;

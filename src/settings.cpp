@@ -28,6 +28,7 @@ void settings::load() {
   s.decoOffYear = prefs.getUShort("decooff", 0);
   s.screenTimeoutMin = prefs.getUChar("timeout", DEFAULT_SCREEN_TIMEOUT_MIN);
   s.keepScreenOnWhileCharging = prefs.getBool("chargeawake", true);
+  s.firmwareInfo = prefs.getBool("fwinfo", false);
   s.screenWindow = screen::Window::fromStored(prefs.getUInt(SCREEN_WINDOW_KEY, 0));
   s.autoUpdate = prefs.getBool("autoupd", DEFAULT_AUTO_UPDATE);
   s.dailyUpdateCheck = prefs.getBool("updaily", false);
@@ -87,6 +88,7 @@ void settings::save() {
   prefs.putUShort("decooff", s.decoOffYear);
   prefs.putUChar("timeout", s.screenTimeoutMin);
   prefs.putBool("chargeawake", s.keepScreenOnWhileCharging);
+  prefs.putBool("fwinfo", s.firmwareInfo);
   prefs.putUInt(SCREEN_WINDOW_KEY, s.screenWindow.store());
   prefs.putBool("autoupd", s.autoUpdate);
   prefs.putBool("updaily", s.dailyUpdateCheck);
