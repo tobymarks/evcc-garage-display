@@ -22,6 +22,7 @@ struct Settings {
   uint16_t decoOffYear;  // am Display mit „Ausschalten“ beantwortet: seasonDeco ist nur bis zum Ende dieser Weihnachtszeit aus; 0 = nein
   uint8_t screenTimeoutMin;  // 0 = Bildschirm immer an
   bool keepScreenOnWhileCharging;
+  bool firmwareInfo = false;
   screen::Window screenWindow;
   bool autoUpdate;           // neue Firmware selbst installieren
   bool dailyUpdateCheck;     // Firmware alle 24 statt alle 6 Stunden prüfen

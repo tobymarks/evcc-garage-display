@@ -5,6 +5,7 @@
 #include "loadpoint_overview.h"
 
 namespace touchpin { class Gate; }
+struct lv_indev_t;
 
 struct UiView {
   EvccState state;
@@ -43,6 +44,7 @@ struct UiView {
   uint8_t planEnergy = chargeplan::DEFAULT_ENERGY;
   int64_t now = 0;                      // Unixzeit, 0 = Uhrzeit unbekannt
   bool pinSetup = false;                // Titel antippen richtet eine Touch-PIN ein (Einstellung)
+  bool firmwareInfo = false;
   // Auf der Solarseite liefert state nur die Hausdaten
   bool solar = false;
   bool loadManagement = false;
@@ -75,6 +77,8 @@ void begin(ModeCallback onMode, Callback onSettingsRequested, SwipeCallback onSw
 // Auswahl des Ladelimits öffnen bzw. schließen (öffnet sich sonst per Antippen des Limits)
 void showLimitPicker(bool show);
 void setNight(bool night);
+// Erster von LVGL verarbeiteter Touch-Punkt, noch in Panelkoordinaten.
+void notePointerDown(lv_indev_t* input, int x, int y);
 // Saisonale Deko (deco.h) zeigen; ob gerade Saison und sie eingeschaltet ist, entscheidet main
 void setDeco(bool on);
 // Bildschirm an: nur dann laufen die Animationen der Deko
