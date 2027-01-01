@@ -71,6 +71,7 @@ jobs:
           "$build/timezones"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/solar_hours.cpp src/timezones.cpp -o "$build/solar-hours"
           "$build/solar-hours"
+          python3 tests/solar_forecast_query.py
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/season.cpp -o "$build/season"
           "$build/season"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/touch_pin.cpp -o "$build/touch-pin"

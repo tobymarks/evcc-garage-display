@@ -177,8 +177,10 @@ static void parseLoadpoint(JsonObject root, JsonObject lp, EvccState& s) {
   // Passt evcc die Prognose an die echte Erzeugung an, zeigt es die Werte mit diesem Faktor
   const float scale = root["fc"][2] | 1.0f;
   s.solarScale = scale > 0 ? scale : 1.0f;
-  if (root["fc"][0].is<float>()) s.solarToday = root["fc"][0].as<float>() * s.solarScale;
-  if (root["fc"][1].is<float>()) s.solarTomorrow = root["fc"][1].as<float>() * s.solarScale;
+  // Ab evcc 0.322 sind die Tageswerte bereits angepasst; Faktor nur für /diag behalten.
+  const float multiplier = (root["fc"][3] | false) ? 1.0f : s.solarScale;
+  if (root["fc"][0].is<float>()) s.solarToday = root["fc"][0].as<float>() * multiplier;
+  if (root["fc"][1].is<float>()) s.solarTomorrow = root["fc"][1].as<float>() * multiplier;
   // Phasen, mit denen Smart startet: fest eingestellt oder bei Umschaltung (0 = automatisch) einphasig
   const int phases =
       hints::startPhases(lp["phasesConfigured"] | 0, s.phasesActive, lp["chargerPhases1p3p"] | false);
@@ -287,12 +289,12 @@ static bool fetchSolar() {
     }
   }
 
-  // Kommende Stunden: Viertelstundenwerte der Prognose (W), von evcc je Stunde zu Wh zusammengefasst –
-  // wie in evcc mit dem Anpassungsfaktor, wenn die Anpassung an die echte Erzeugung eingeschaltet ist
-  char jq[320];
+  // Viertelstundenwerte (W) zu Stundenwerten (Wh). Nur das alte API liefert Rohwerte.
+  char jq[416];
   snprintf(jq, sizeof(jq),
-           "try ((if .solarAdjusted then .forecast.solar.scale//1 else 1 end) as $k|"
-           "[.forecast.solar.timeseries[]|select(.[0]>=%lld and .[0]<%lld)]|group_by((.[0]-%lld)/3600|floor)|"
+           "try (.forecast.solar as $s|(($s|type)==\"array\") as $new|"
+           "(if $new or (.solarAdjusted|not) then 1 else $s.scale//1 end) as $k|"
+           "[(if $new then $s else $s.timeseries end)[]|select(.[0]>=%lld and .[0]<%lld)]|group_by((.[0]-%lld)/3600|floor)|"
            "map([((.[0][0]-%lld)/3600|floor),((map(.[1])|add)/4*$k)])) catch []",
            (long long)dayStart, (long long)dayEnd, (long long)dayStart, (long long)dayStart);
   String body;
@@ -603,8 +605,10 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
            "bat:((try (if (.battery.devices|length)>0 then .battery.soc else null end) catch null) // .batterySoc),"
            "batp:((try (if (.battery.devices|length)>0 then .battery.power else null end) catch null) // .batteryPower),"
            "grid:((try .grid.power catch null) // .gridPower),prio:.prioritySoc,"
-           "fc:(try [.forecast.solar.today.energy,.forecast.solar.tomorrow.energy,"
-           "(if .solarAdjusted then .forecast.solar.scale else null end)] catch null),"
+           "fc:(try (.forecast.solar as $s|.forecast.solarDetails as $d|"
+           "if ($s|type)==\"array\" or ($d|type)==\"object\" then "
+           "[$d.days[0].energy,$d.days[1].energy,(if .solarAdjusted then $d.scale else null end),true] "
+           "else [$s.today.energy,$s.tomorrow.energy,(if .solarAdjusted then $s.scale else null end)] end) catch null),"
            "pvs:(try [.pv[]|{n:.name,t:.title,p:.power}] catch null),"
            "circuits:(try (if (.circuits|type)==\"object\" then [.circuits|to_entries[]|{n:.key,t:.value.title,pr:.value.parent,"
            "p:.value.power,a:.value.current,ap:(.value|has(\"current\")),"
