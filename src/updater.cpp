@@ -168,7 +168,14 @@ static bool install() {
     return false;
   }
   if (binMd5.length() == 32) Update.setMD5(binMd5.c_str());  // falsche Prüfsumme → end() schlägt fehl
-  const size_t written = Update.writeStream(*http.getStreamPtr());
+  auto* stream = http.getStreamPtr();  // Die Verbindung kann seit der HTTP-Antwort abgebrochen sein.
+  if (!stream) {
+    snprintf(lastResult, sizeof(lastResult), "Download abgebrochen: kein Datenstrom");
+    Update.abort();
+    http.end();
+    return false;
+  }
+  const size_t written = Update.writeStream(*stream);
   http.end();
   if (written != (size_t)len || !Update.end()) {
     snprintf(lastResult, sizeof(lastResult), "Update abgebrochen: %s", Update.errorString());
