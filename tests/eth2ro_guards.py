@@ -15,7 +15,7 @@ for eth in (False, True):
     main = preprocessed('main.cpp', eth)
     client = preprocessed('evcc_client.cpp', eth)
     display = preprocessed('display.cpp', eth)
-    for forbidden in ('ArduinoOTA.', 'updater::', '"/update"', "fetch('/update", 'WiFi.mode(', 'wm.autoConnect(',
+    for forbidden in ('ArduinoOTA.', 'updater::', '"/update"', "fetch('/update", 'WiFi.', 'wm.',
                       'evcc::requestMode', 'evcc::requestPhases', 'evcc::requestVehicle'):
         assert (forbidden in main) == (not eth), forbidden
     for forbidden in ('http.POST(', 'http.sendRequest(', 'setPlan(uint8_t', 'evcc::requestMode', 'allowTouchDispatch(session)'):

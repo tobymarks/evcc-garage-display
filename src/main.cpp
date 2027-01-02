@@ -287,7 +287,9 @@ static constexpr char PIN_NAMESPACE[] = "touchpin";
 static constexpr char PIN_KEY[] = "verifier1";
 
 static bool saveTouchPin(void*, const touchpin::Record* record) {
+#ifndef GARAGE_ETH2RO
   if (portalActive || wm.getConfigPortalActive()) return false;
+#endif
   nvs_handle_t nvs;
   if (nvs_open(PIN_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) return false;
   const esp_err_t changed = record ? nvs_set_blob(nvs, PIN_KEY, record, sizeof(*record)) : nvs_erase_key(nvs, PIN_KEY);
