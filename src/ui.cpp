@@ -1,3 +1,4 @@
+#include "board.h"
 #include "ui.h"
 #include "solar_views.h"
 
@@ -84,7 +85,14 @@ static constexpr int HEADER_H = 64;
 static constexpr int HEADER_MIN_W = 300;  // Mindestbreite der Titelfläche zum Drücken
 static constexpr int TITLE_GAP = 16;      // Abstand des Titels zum nächsten Element rechts
 static constexpr int SEG_H = 84;
-static constexpr int SEG_Y = 480 - MARGIN - SEG_H;  // Modusumschalter unten
+#ifdef GARAGE_ETH2RO
+static const char* networkMissingText() { return "RJ45 / DHCP offline"; }
+static const char* networkMissingShort() { return "RJ45 offline"; }
+#else
+static const char* networkMissingText() { return tr("Keine WLAN-Verbindung"); }
+static const char* networkMissingShort() { return tr("Kein WLAN"); }
+#endif
+static constexpr int SEG_Y = LCD_HEIGHT - MARGIN - SEG_H;  // Modusumschalter unten
 static constexpr int LOADPOINT_SEG_H = 72;
 static constexpr int LOADPOINT_SEG_BOTTOM = 16;
 static constexpr int SOLAR_DOTS_RESERVE = 12;
@@ -92,7 +100,7 @@ static constexpr int STOP_HINT_RESERVE = 24;
 static constexpr int STOP_HINT_GAP = 10;  // auch oberhalb der Schneehaube auf der Modusleiste
 static constexpr uint32_t STOP_HOLD_MS = 3000;
 static constexpr int MODE_DRAG_PX = 10;
-static constexpr int CONTENT_W = 480 - 2 * MARGIN;
+static constexpr int CONTENT_W = LCD_WIDTH - 2 * MARGIN;
 static constexpr int BAR_H = 40;   // Energiebalken wie in evcc, Werte stehen im Balken
 static constexpr int BAR_PAD = 6;  // Mindestabstand des Werts zum Rand seines Abschnitts
 static constexpr int TILE_GAP = 12;
@@ -385,7 +393,9 @@ static void onSegment(lv_event_t* e) {
 }
 
 static void onHeaderLongPress(lv_event_t*) {
+#ifndef GARAGE_ETH2RO
   if (lastView.overview && lastView.readOnly) return;
+#endif
   if (!allowTouchChange()) return;
   if (touchPin && !touchPin->allowsPortal()) openPin(PinPage::Disable);
   else if (settingsCb) settingsCb();
@@ -1088,14 +1098,14 @@ static void buildMain() {
   lv_obj_add_event_cb(scrMain, onGesture, LV_EVENT_GESTURE, nullptr);
 
   overviewBody = makeBox(scrMain);
-  lv_obj_set_size(overviewBody, 480, 480 - HEADER_H);
+  lv_obj_set_size(overviewBody, LCD_WIDTH, LCD_HEIGHT - HEADER_H);
   lv_obj_set_pos(overviewBody, 0, HEADER_H);
   lv_obj_remove_flag(overviewBody, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(overviewBody, LV_OBJ_FLAG_HIDDEN);
 
   mid = makeBox(scrMain);
   lv_obj_set_pos(mid, 0, HEADER_H);
-  lv_obj_set_size(mid, 480, SEG_Y - HEADER_H);
+  lv_obj_set_size(mid, LCD_WIDTH, SEG_Y - HEADER_H);
   lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(mid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
@@ -1304,7 +1314,7 @@ static void buildMain() {
 
 static void buildPicker() {
   picker = makeBox(scrMain);
-  lv_obj_set_size(picker, 480, 480);
+  lv_obj_set_size(picker, LCD_WIDTH, LCD_HEIGHT);
   lv_obj_set_style_bg_opa(picker, LV_OPA_COVER, 0);
   lv_obj_add_flag(picker, LV_OBJ_FLAG_CLICKABLE);         // fängt Berührungen ab
   lv_obj_remove_flag(picker, LV_OBJ_FLAG_GESTURE_BUBBLE);  // kein Wischen zum nächsten Ladepunkt
@@ -1333,7 +1343,7 @@ static void buildPicker() {
 
   btnPickCancel = makeBox(picker);
   lv_obj_set_size(btnPickCancel, CONTENT_W, PICK_CANCEL_H);
-  lv_obj_set_pos(btnPickCancel, MARGIN, 480 - MARGIN - PICK_CANCEL_H);
+  lv_obj_set_pos(btnPickCancel, MARGIN, LCD_HEIGHT - MARGIN - PICK_CANCEL_H);
   lv_obj_set_style_radius(btnPickCancel, PICK_CANCEL_H / 2, 0);
   lv_obj_set_style_border_width(btnPickCancel, 1, 0);
   lv_obj_set_style_bg_opa(btnPickCancel, LV_OPA_COVER, LV_STATE_PRESSED);
@@ -1376,7 +1386,7 @@ static void onAskAnswer(lv_event_t* e) {
 
 static void buildAsk() {
   ask = makeBox(scrMain);
-  lv_obj_set_size(ask, 480, 480);
+  lv_obj_set_size(ask, LCD_WIDTH, LCD_HEIGHT);
   lv_obj_set_style_bg_color(ask, lv_color_black(), 0);
   lv_obj_set_style_bg_opa(ask, ASK_SCRIM, 0);
   lv_obj_add_flag(ask, LV_OBJ_FLAG_CLICKABLE);         // fängt Berührungen ab, die Tasten darunter bleiben still
@@ -1849,7 +1859,7 @@ static void renderStatus(const UiView& v, bool house, char* buf, size_t len, lv_
     snprintf(buf, len, "%s", tr(v.flash));
   } else if (!v.wifiConnected) {
     color = t.error;
-    snprintf(buf, len, tr("Keine WLAN-Verbindung"));
+    snprintf(buf, len, "%s", networkMissingText());
   } else if (v.stale) {
     color = t.error;
     if (s.valid && v.lastUpdate[0])
@@ -2211,7 +2221,7 @@ static void renderPicker() {
                                  : (int)(sizeof(PICK_SOC) / sizeof(PICK_SOC[0]));
   const int rows = (count + 2) / 3;
   const int top = PICK_TOP + (showLimitInfo ? 18 : 0);
-  const int areaH = 480 - MARGIN - PICK_CANCEL_H - PICK_GAP - 4 - top;
+  const int areaH = LCD_HEIGHT - MARGIN - PICK_CANCEL_H - PICK_GAP - 4 - top;
   const int w = (CONTENT_W - 2 * PICK_GAP) / 3;
   const int h = (areaH - (rows - 1) * PICK_GAP) / rows;
   const float current = limitValue(v);
@@ -2269,9 +2279,9 @@ static void renderDots(const UiView& v) {
   const Theme& t = *theme;
   const bool multi = v.pageCount > 1;
   setVisible(dots, multi);
-  const int solarBottom = 480 - MARGIN - (multi ? SOLAR_DOTS_RESERVE : 0);
+  const int solarBottom = LCD_HEIGHT - MARGIN - (multi ? SOLAR_DOTS_RESERVE : 0);
   const int footer = multi ? DOTS_BOTTOM + DOT + DOTS_GAP : LOADPOINT_SEG_BOTTOM;
-  const int loadpointSegY = 480 - footer - LOADPOINT_SEG_H;
+  const int loadpointSegY = LCD_HEIGHT - footer - LOADPOINT_SEG_H;
   lv_obj_set_y(segBg, loadpointSegY);
   lv_obj_set_height(segBg, LOADPOINT_SEG_H);
   lv_obj_align(lblStopHint, LV_ALIGN_TOP_MID, 0, loadpointSegY - STOP_HINT_GAP - font_16.line_height);
@@ -2434,7 +2444,7 @@ static void renderSolar(const UiView& v, bool live) {
   } else if (!s.valid) {
     const bool starting = millis() < STALE_AFTER_MS;
     lv_label_set_text(lblIdleIcon, !v.wifiConnected ? ICON_WIFI_OFF : ICON_CLOUD_OFF);
-    lv_label_set_text(lblIdleText, !v.wifiConnected ? tr("Kein WLAN") : starting ? tr("Verbinde …") : tr("Keine Daten"));
+    lv_label_set_text(lblIdleText, !v.wifiConnected ? networkMissingShort() : starting ? tr("Verbinde …") : tr("Keine Daten"));
   } else {
     lv_label_set_text(lblIdleIcon, ICON_SUN);
     lv_label_set_text(lblIdleText, tr("Keine PV-Anlage"));
@@ -2676,7 +2686,7 @@ static void renderLoadManagement(const UiView& v, bool live) {
   const int oldHeight = lv_obj_get_height(circuitsBlock);
   const int oldScroll = lv_obj_get_scroll_y(circuitsViewport);
   const int statusHeight = trouble && rows ? font_22.line_height + 4 : 0;
-  lv_obj_set_height(circuitsViewport, 480 - MARGIN - (v.pageCount > 1 ? SOLAR_DOTS_RESERVE : 0) - HEADER_H -
+  lv_obj_set_height(circuitsViewport, LCD_HEIGHT - MARGIN - (v.pageCount > 1 ? SOLAR_DOTS_RESERVE : 0) - HEADER_H -
                                          statusHeight);
   lv_obj_set_height(circuitsBlock, height);
   setVisible(circuitsViewport, rows > 0);
@@ -2825,7 +2835,11 @@ void ui::render(const UiView& v) {
     closeAsk();
     setVisible(btnBattery, false);
     lv_obj_align_to(lblIcons, lblClock, LV_ALIGN_OUT_LEFT_BOTTOM, -10, 0);
+#ifdef GARAGE_ETH2RO
+    setTitle(tr("Ladepunkte"), v.wifiConnected ? lblClock : lblIcons);
+#else
     setTitle(v.readOnly ? tr("Ladepunkte (Vorschau)") : tr("Ladepunkte"), v.wifiConnected ? lblClock : lblIcons);
+#endif
     renderOverview(v);
     return;
   }
@@ -2930,7 +2944,7 @@ void ui::render(const UiView& v) {
   } else if (!s.valid) {
     const bool starting = millis() < STALE_AFTER_MS;
     lv_label_set_text(lblIdleIcon, !v.wifiConnected ? ICON_WIFI_OFF : ICON_CLOUD_OFF);
-    lv_label_set_text(lblIdleText, !v.wifiConnected ? tr("Kein WLAN") : starting ? tr("Verbinde …") : tr("Keine Daten"));
+    lv_label_set_text(lblIdleText, !v.wifiConnected ? networkMissingShort() : starting ? tr("Verbinde …") : tr("Keine Daten"));
   } else {
     lv_label_set_text(lblIdleIcon, ICON_PLUG);
     lv_label_set_text(lblIdleText, tr("Kein Fahrzeug"));

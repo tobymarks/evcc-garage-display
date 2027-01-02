@@ -45,7 +45,7 @@ namespace evcc {
 uint32_t millis() { return 240000; }
 ${between(source, 'static const char SETTINGS_HEAD[]', '// Beschriftung eines Felds')}
 ${between(source, 'static String fmt(', 'static String timeoutLabel(')}
-${between(source, 'static const char UPDATE_SCRIPT[]', 'static void handleSettings()')}
+${between(source, 'static const char UPDATE_SCRIPT[]', '\n#endif\nstatic void handleSettings()')}
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   lang::set(argv[1][0] == 'e' ? Lang::En : Lang::De);

@@ -1,0 +1,48 @@
+name: E68 ETH-2RO USB test only
+
+on:
+  push:
+    branches: [test/e68-eth2ro-usb]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e68-eth2ro-usb
+  cancel-in-progress: true
+
+jobs:
+  eth2ro-usb:
+    if: github.repository == 'tobymarks/evcc-garage-display' && github.ref == 'refs/heads/test/e68-eth2ro-usb'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Host tests (link generation, source guards and packaging)
+        run: |
+          c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/eth2ro_link.cpp -o "$RUNNER_TEMP/eth2ro-link"
+          "$RUNNER_TEMP/eth2ro-link"
+          python3 tests/eth2ro_guards.py
+          python3 tests/eth2ro_package.py
+      - name: Install PlatformIO with the existing pioarduino CLI pin
+        run: |
+          pip install 'platformio==6.1.19'
+          python -m venv "$HOME/.platformio/penv"
+          "$HOME/.platformio/penv/bin/pip" install 'pioarduino==6.2.0'
+      - name: Build USB test firmware (ESP32-P4 ES, no serial access)
+        shell: bash
+        run: pio run -e eth2ro_e68 2>&1 | tee "$RUNNER_TEMP/eth2ro-build.log"
+      - name: Verify and package CI flash parts
+        run: python3 scripts/package_eth2ro.py "$RUNNER_TEMP/eth2ro-build.log" "$RUNNER_TEMP/eth2ro-e68-usb"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: eth2ro-e68-usb-${{ github.sha }}
+          path: ${{ runner.temp }}/eth2ro-e68-usb/
+          if-no-files-found: error
+          retention-days: 14

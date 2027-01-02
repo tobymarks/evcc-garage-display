@@ -2,11 +2,18 @@
 // zwischen PV, Smart und Schnell um. Hardware: Guition ESP32-4848S040C (4", 480x480).
 
 #include <Arduino.h>
+#ifndef GARAGE_ETH2RO
 #include <ArduinoOTA.h>
+#endif
 #include <Preferences.h>
 #include <WebServer.h>
+#ifdef GARAGE_ETH2RO
+#include <ESPmDNS.h>
+#include "eth2ro.h"
+#else
 #include <WiFi.h>
 #include <WiFiManager.h>
+#endif
 #include <esp_core_dump.h>
 #include <esp_flash.h>
 #include <esp_flash_partitions.h>
@@ -43,6 +50,7 @@
 #include "sun.h"
 #include "touch_pin.h"
 #include "ui.h"
+#ifndef GARAGE_ETH2RO
 #include "updater.h"
 
 static WiFiManager wm;
@@ -57,13 +65,15 @@ static WiFiManagerParameter* pTimeout;
 static WiFiManagerParameter* pAutoUpdate;
 static WiFiManagerParameter* pLanguage;
 static WiFiManagerParameter* pName;
-static WebServer web(8080);  // Port 80 gehört dem Einstellungsportal
-
+#endif
+static WebServer web(8080);  // Port 80 gehört beim Guition dem Einstellungsportal
 static bool portalActive = false;
 static touchpin::Gate* touchLock;
 static portMUX_TYPE touchLeaseMux = portMUX_INITIALIZER_UNLOCKED;
 static touchpin::Lease touchLease{};
+#ifndef GARAGE_ETH2RO
 static bool otaStarted = false;
+#endif
 static bool timeStarted = false;
 static bool webStarted = false;
 static uint32_t restartAt = 0;
@@ -187,7 +197,9 @@ static bool applySettings(std::function<String(const char*)> value) {
     season::setEnabledInSettings(on, s.seasonDeco, s.decoOffYear);
   }
   s.screenTimeoutMin = constrain(value("timeout").toInt(), 0, 240);
+#ifndef GARAGE_ETH2RO
   s.autoUpdate = value("autoupd").toInt() != 0;
+#endif
   const String updateDaily = value("updaily");
   if (!updateDaily.isEmpty()) s.dailyUpdateCheck = updateDaily == "1";
   const String chargeAwake = value("chargeawake");
@@ -330,6 +342,9 @@ static void initTouchPin() {
   display::onNewTouch([](uint32_t now) { touchLock->notePress(now); });
 }
 
+#ifndef GARAGE_ETH2RO
+static bool networkReady() { return WiFi.status() == WL_CONNECTED; }
+
 static void saveParams() {
   if (!touchLock->allowsPortal()) return;
   // Wer am Display das Portal öffnet, steht davor: so lässt sich ein vergessenes Passwort löschen
@@ -408,12 +423,26 @@ static void closeSettings() {
   wm.stopConfigPortal();
 }
 
+#else
+static bool networkReady() { return eth2ro::Link::ready(eth2ro::link.snapshot()); }
+
+static void openSettings() {
+  if (!touchLock->allowsPortal()) return;
+  const String address = eth2ro::settingsAddress();
+  ui::showMessage(ICON_SETTINGS, tr("Einstellungen"),
+                  address.isEmpty() ? "RJ45 / DHCP …" : address.c_str());
+}
+
+static void closeSettings() { ui::showMain(); }
+
+#endif
 // ---------- Bedienung ----------
 
 static bool previewActive();
 
 static Pending& pending(Command command, uint8_t index) { return pendings[(int)command][index]; }
 
+#ifndef GARAGE_ETH2RO
 static void startPending(Command command, uint8_t index, uint32_t id) {
   pending(command, index) = {true, id, millis()};
   flashMsg = nullptr;
@@ -552,6 +581,7 @@ static void onPhasesSelected(uint8_t index, int before, int value) {
   startPending(Command::Phases, index, evcc::requestPhases(index, before, value, touchLock->generation()));
 }
 
+#endif
 static void showLoadpoint(uint8_t index) {
   if (index >= evcc::count() ||
       (index == current && solarShown == SolarView::None && !overviewShown && !loadManagementShown))
@@ -746,6 +776,7 @@ static void endDecoOptOut() {
 
 // Prüft eine angefragte Änderung: reached = evcc meldet den gewünschten Wert.
 // Liefert eine Fehlermeldung, wenn der Befehl scheiterte oder evcc ihn nicht übernommen hat.
+#ifndef GARAGE_ETH2RO
 static const char* checkPending(Command command, uint8_t i, bool reached, const char* failed, const char* refused) {
   Pending& p = pending(command, i);
   if (!p.active || !p.id) return nullptr;
@@ -773,6 +804,7 @@ static const char* checkPending(Command command, uint8_t i, bool reached, const 
   return nullptr;
 }
 
+#endif
 static void updateState() {
   static bool lastConnected[MAX_LOADPOINTS], lastCharging[MAX_LOADPOINTS], stateKnown[MAX_LOADPOINTS];
   static bool lastWifi = false, lastStale = true, lastCircuitStale = true;
@@ -801,6 +833,7 @@ static void updateState() {
   for (uint8_t i = 0; i < evcc::count(); i++) {
     const EvccState& st = states[i];
 
+#ifndef GARAGE_ETH2RO
     Pending& veh = pending(Command::Vehicle, i);
     if (veh.active && st.valid && !st.connected) {
       veh.active = false;  // abgesteckt: der Wechsel hat sich erledigt
@@ -855,6 +888,7 @@ static void updateState() {
       dirty = true;
     }
 
+#endif
     // Ein fehlender Ladepunkt und sein erster gültiger Zustand sind keine Ladeereignisse (#54).
     if (!st.valid) {
       stateKnown[i] = false;
@@ -898,7 +932,7 @@ static void updateState() {
   }
 
   const EvccState& state = states[current];
-  const bool wifi = WiFi.status() == WL_CONNECTED;
+  const bool wifi = networkReady();
   const uint32_t nowMs = millis();
   const bool stale = state.updatedMs == 0 || nowMs - state.updatedMs > STALE_AFTER_MS;
   const bool circuitStale = circuits.updatedMs == 0 || nowMs - circuits.updatedMs > STALE_AFTER_MS;
@@ -955,7 +989,11 @@ static void updateState() {
     v.loadManagement = !preview && loadManagementShown;
     if (v.loadManagement) v.stale = circuitStale;
     v.circuits = circuits;
+#ifdef GARAGE_ETH2RO
+    v.readOnly = true;
+#else
     v.readOnly = preview;
+#endif
     v.overview = !preview && overviewShown;
     if (v.overview) {
       for (int i = 0; i < overview::ROWS; ++i)
@@ -1214,6 +1252,7 @@ static String diagDevice() {
   snprintf(buf, sizeof(buf), "Firmware %s\nLaufzeit %llu s\nNeustartgrund: %s\n", FW_VERSION,
            (unsigned long long)(uptimeMs / 1000), resetReasonName(reason));
   s += buf;
+#ifndef GARAGE_ETH2RO
   snprintf(buf, sizeof(buf), "WLAN %d dBm, Trennungen %lu", WiFi.RSSI(), (unsigned long)network.disconnects);
   s += buf;
   if (network.lastDisconnectReason) {
@@ -1235,6 +1274,11 @@ static String diagDevice() {
     s += buf;
   }
   s += "\n";
+#else
+  snprintf(buf, sizeof(buf), "RJ45 DHCP %s, Link-/IP-Generation %lu\n", networkReady() ? "OK" : "offline",
+           (unsigned long)(eth2ro::link.snapshot() >> 2));
+  s += buf;
+#endif
   snprintf(buf, sizeof(buf), "SNTP-Zeitabgleiche seit Start: %lu", (unsigned long)network.timeSyncs);
   s += buf;
   if (network.timeSyncs) {
@@ -1271,6 +1315,7 @@ static String diagDevice() {
   // inzwischen eine Firmware aus demselben Platz, ist der Eintrag überholt: Dort steht dann eine andere.
   esp_app_desc_t desc;
   const esp_partition_t* running = esp_ota_get_running_partition();
+#ifndef GARAGE_ETH2RO
   const esp_partition_t* invalid = esp_ota_get_last_invalid_partition();
   if (invalid && invalid != running && esp_ota_get_partition_description(invalid, &desc) == ESP_OK) {
     snprintf(buf, sizeof(buf), "Zurückgerollt: Firmware in %s (gebaut %s %s) startete nicht sauber\n", invalid->label,
@@ -1301,6 +1346,9 @@ static String diagDevice() {
     }
   }
   s += updater::failureNote();
+#else
+  if (running) s += String("USB-Testfirmware in ") + running->label + "\n";
+#endif
   s += "Letzte Starts (neuester zuerst; Nr., Firmware, Platz, Zustand beim Start, Grund):\n";
   for (int i = 0; i < BOOT_LOG_SIZE && bootLog[i].version[0]; i++) {
     const BootEntry& e = bootLog[i];
@@ -1308,6 +1356,7 @@ static String diagDevice() {
              e.slot, otaStateName(e.otaState), resetReasonName(e.reason), e.romReason);
     s += buf;
   }
+#ifndef GARAGE_ETH2RO
   esp_core_dump_summary_t dump;
   if (esp_core_dump_image_check() == ESP_OK && esp_core_dump_get_summary(&dump) == ESP_OK) {
     snprintf(buf, sizeof(buf), "Letzter Absturz: Task %s, PC 0x%08lx, Ursache %lu, Adresse 0x%08lx\nBacktrace:",
@@ -1321,6 +1370,7 @@ static String diagDevice() {
   } else {
     s += "Kein Absturz gespeichert\n";
   }
+#endif
   return s;
 }
 
@@ -1344,10 +1394,14 @@ static String diagDetails() {
            ESP_ARDUINO_VERSION_STR);
   s += buf;
 
+#ifndef GARAGE_ETH2RO
   s += "\nUpdates\n";
   const String update = updater::status();  // erste Zeile ist die Firmware, die steht schon oben
   s += update.substring(update.indexOf('\n') + 1);
 
+#else
+  s += "\nUpdates: nur USB\n";
+#endif
   s += "\nEinstellungen\n";
   IPAddress ip;
   snprintf(buf, sizeof(buf), "evcc-Adresse als %s, Port %u, Ladepunkte %s\n",
@@ -1369,7 +1423,11 @@ static String diagDetails() {
            yesNo(st.hostname != HOSTNAME));
   s += buf;
   s += String("Touch-PIN erlaubt ") + yesNo(st.touchPinSetup) + ", eingerichtet " + yesNo(!touchLock->allowsPortal()) + "\n";
+#ifndef GARAGE_ETH2RO
   snprintf(buf, sizeof(buf), "WLAN-Kanal %d, Uhrzeit bekannt %s\n", (int)WiFi.channel(), yesNo(timeValid()));
+#else
+  snprintf(buf, sizeof(buf), "Uhrzeit bekannt %s\n", yesNo(timeValid()));
+#endif
   s += buf;
   snprintf(buf, sizeof(buf),
            "Saisonale Deko %s, gerade zu sehen %s, Weihnachtsgruß erledigt für %u, am Display ausgeschaltet für %u, "
@@ -1600,6 +1658,7 @@ ts.onclick=goSolar('solar');ts2.onclick=goSolar('solar2');
 addEventListener('beforeunload',e=>{if(!dn.hidden&&!sub){e.preventDefault();e.returnValue=''}});
 if(location.search.includes('saved'))history.replaceState(null,'','/settings')}</script>)JS";
 
+#ifndef GARAGE_ETH2RO
 // "Jetzt aktualisieren": Prüfung und Installation anstoßen, dann /update abfragen, bis das Ergebnis feststeht.
 // Während des Neustarts antwortet das Display nicht; läuft danach eine andere Version, ist es geschafft.
 // /update antwortet immer deutsch (siehe lang.h), deshalb bleiben die Suchmuster deutsch.
@@ -1618,6 +1677,7 @@ else if(r.startsWith('Installation')||r.startsWith('neue Version')||r.includes('
 say('{{Neue Version wird installiert, danach startet das Display neu …}}');
 else end(r=='aktuell'?'{{Die Firmware ist aktuell.}}':r)},2000)}}</script>)JS";
 
+#endif
 static void handleSettings() {
   if (web.method() == HTTP_POST) {
     // Nur vollständige Formulare übernehmen, sonst stünden leere Felder als 0 in den Einstellungen
@@ -1631,7 +1691,10 @@ static void handleSettings() {
                     {"rot", TR_KEY("Drehung")},
                     {"theme", TR_KEY("Design")},
                     {"timeout", TR_KEY("Bildschirm ausschalten")},
-                    {"autoupd", TR_KEY("Automatische Updates")}};
+#ifndef GARAGE_ETH2RO
+                    {"autoupd", TR_KEY("Automatische Updates")},
+#endif
+    };
     for (const auto& r : REQUIRED) {
       if (web.arg(r.key).isEmpty()) {
         web.send(400, "text/html; charset=utf-8",
@@ -1655,7 +1718,9 @@ static void handleSettings() {
       return;
     }
     settings::get().screenWindow = screenWindow;
+#ifndef GARAGE_ETH2RO
     updater::confirm();  // wer hier speichert, erreicht das Display – die Firmware läuft also
+#endif
     // „Solarseite einrichten“ mit offenen Änderungen: erst speichern, dann weiter zur Seite
     const String requested = web.arg("next");
     const bool toSolar = requested == "solar" || requested == "solar2";
@@ -1733,9 +1798,14 @@ static void handleSettings() {
     if (!states[i].valid && states[i].missing)
       h += "<p class=\"st bad\">" + fmt(tr("Ladepunkt %u gibt es in evcc nicht."), (unsigned)s.loadpoints[i]) + "</p>";
   }
+#ifdef GARAGE_ETH2RO
+  h += "<p class=\"hint\">RJ45 / DHCP · evcc read-only</p>";
+#else
   h += String("<p class=\"hint\">") + tr("WLAN wechseln: am Display den Titel 3 Sekunden gedrückt halten.") + "</p>";
+#endif
 
   h += String("<h2>") + tr("Ladepunktseite") + "</h2>";
+#ifndef GARAGE_ETH2RO
   h += toggle("vehsw", s.vehicleSwitch, tr("Fahrzeug wechseln"),
               tr("Die Fahrzeugzeile antippen schaltet durch die Fahrzeuge aus evcc."));
   h += toggle("limit", s.chargeLimit, tr("Ladelimit"),
@@ -1747,6 +1817,7 @@ static void handleSettings() {
               tr("Abfahrt und Ladeziel über das Zahnrad am Ladepunkt einstellen; das Ladelimit liegt dann auch dort."));
   h += toggle("boost", s.boostButton, "Battery Boost",
               tr("Im Modus Smart die Akku-Anzeige antippen, um den Hausakku dazuzuschalten."));
+#endif
   h += toggle(LP_FIXED_TILES_KEY, s.fixedSessionTiles, tr("Feste Plätze für Ladekacheln"),
               tr("Bei angestecktem Fahrzeug bleiben die gewählten Kacheln sichtbar. Fehlende Sitzungswerte erscheinen als Strich."));
   h += String("<details><summary>") + tr("Kacheln bei angestecktem Fahrzeug") + "</summary>";
@@ -1911,20 +1982,28 @@ static void handleSettings() {
   h += toggle("pinsetup", s.touchPinSetup, tr("Touch-PIN erlauben"),
               tr("Danach am Display kurz auf den Titel tippen und eine PIN festlegen. Ablesen und Wischen gehen ohne PIN. "
                  "Eine vergessene PIN löscht nur das Zurücksetzen per USB."));
+#ifndef GARAGE_ETH2RO
   h += toggle("autoupd", s.autoUpdate, tr("Automatische Updates"),
               tr("Installiert neue Versionen, sobald das Display zehn Minuten nicht gebraucht wird und kein Auto lädt."));
+#endif
   h += field("pw", tr("Passwort"),
+#ifdef GARAGE_ETH2RO
+             ("HTTP Basic: admin (" + String(s.password.isEmpty() ? tr("Kein Passwort") : tr("Unverändert")) + ").").c_str()
+#else
              (fmt(tr("Schützt diese Seite und Firmware-Uploads im Heimnetz, Benutzername „%s“. "), WEB_USER) +
               (s.password.isEmpty() ? tr("Aktuell ist keines gesetzt.")
                                     : tr("Aktuell ist eines gesetzt; leer lassen, um es zu behalten.")) +
               tr(" Vergessen? Speichern im WLAN-Portal am Display löscht es."))
-                 .c_str()) +
+                 .c_str()
+#endif
+             ) +
        "<input id=\"pw\" name=\"pw\" type=\"password\" autocomplete=\"new-password\" maxlength=\"" + String(MAX_PASSWORD_LEN) +
        "\" placeholder=\"" + (s.password.isEmpty() ? tr("Kein Passwort") : tr("Unverändert")) + "\">"
        "<label class=\"check\"><input type=\"checkbox\" id=\"pwshow\">" + tr("Passwort anzeigen") + "</label>";
   if (!s.password.isEmpty())
     h += String("<label class=\"check\"><input type=\"checkbox\" name=\"pwclear\" value=\"1\">") + tr("Passwort entfernen") +
          "</label>";
+#ifndef GARAGE_ETH2RO
   h += "<h2>Firmware</h2><p class=\"hint\">" +
        fmt(tr("Installiert ist Version %s. Beim Aktualisieren startet das Display neu, eine laufende Ladung läuft weiter."),
            "<span id=\"fwv\">" FW_VERSION "</span>") +
@@ -1935,6 +2014,9 @@ static void handleSettings() {
        "</p>";
   h += toggle("updaily", s.dailyUpdateCheck, tr("Nur alle 24 Stunden nach Updates suchen"),
               tr("Ohne diese Einstellung sucht das Display alle 6 Stunden. Die erste Suche nach dem Start und die manuelle Suche bleiben gleich."));
+#else
+  h += "<h2>Firmware</h2><p>ETH-2RO · " FW_VERSION " · USB only · evcc read-only</p>";
+#endif
   // Die Leiste bleibt am unteren Rand stehen, solange das Formular zu sehen ist
   h += String("<div class=\"bar\"><small id=\"dirty\" hidden>") + tr("Ungespeicherte Änderungen") +
        " · <a href=\"#\" id=\"undo\">" + tr("Verwerfen") + "</a></small><button>" + tr("Speichern") + "</button></div></form>";
@@ -1945,7 +2027,9 @@ static void handleSettings() {
        "</p><a class=\"plain\" href=\"/diag?download=1\" download>" + tr("Diagnose herunterladen") +
        "</a><a class=\"plain\" href=\"/diag\" target=\"_blank\">" + tr("Ansehen") + "</a>";
   h += page(SETTINGS_SCRIPT);
+#ifndef GARAGE_ETH2RO
   h += page(UPDATE_SCRIPT);
+#endif
   h += String("<footer><a href=\"" PROJECT_URL "\" target=\"_blank\" rel=\"noopener\">") + tr("Projektseite und Anleitung") +
        "</a> · <a href=\"" PROJECT_URL "hilfe.html\" target=\"_blank\" rel=\"noopener\">" + tr("Hilfe") +
        "</a> · <a href=\"" REPO_URL "\" target=\"_blank\" rel=\"noopener\">GitHub</a></footer></body></html>";
@@ -2219,7 +2303,9 @@ static void handleSolarEditor(SolarView view) {
     for (int i = 0; i < 3; i++)
       layout.tile[i] = constrain(web.arg(String("t") + (i + 1)).toInt(), 0L, (long)SOLAR_TILE_COUNT - 1);
     settings::save();
+#ifndef GARAGE_ETH2RO
     updater::confirm();  // wer hier speichert, erreicht das Display – die Firmware läuft also
+#endif
     lastActivity = millis();
     dirty = true;
     const char* saved = second ? "/solar2?saved=1" : "/solar?saved=1";
@@ -2298,6 +2384,7 @@ static void startWebServer() {
     if (ui::pinDialogOpen()) web.send(409, "text/plain", "Touch-PIN\n");
     else display::sendScreenshot(web);
   });
+#ifndef GARAGE_ETH2RO
   guarded("/preview", handlePreview);
   // Update-Status; ?check=1 prüft sofort, ?install=1 installiert eine gefundene neue Version sofort
   guarded("/update", []() {
@@ -2305,6 +2392,7 @@ static void startWebServer() {
     if (web.hasArg("install")) updater::installNow();
     web.send(200, "text/plain; charset=utf-8", updater::status());
   });
+#endif
   // Laufzeit, Neustartgrund, Speicher und der zuletzt gespeicherte Absturz (Coredump im Flash)
   guarded("/diag", handleDiag);
   // Bildschirm von außen schalten, z. B. per Bewegungsmelder aus Home Assistant oder ioBroker.
@@ -2353,12 +2441,14 @@ static void startWebServer() {
          String(saved.backlightHz) + " Hz), Helligkeit " + String(backlightBrightness.percent(saved.brightnessPct)) + " %\n";
     web.send(200, "text/plain; charset=utf-8", s);
   });
+#ifndef GARAGE_ETH2RO
   // Lasttest gegen Bildstörungen: löst eine WLAN-Suche aus (wie das Einstellungsportal)
   guarded("/wifiscan", []() {
     const uint32_t start = millis();
     const int n = WiFi.scanNetworks();
     web.send(200, "text/plain", String(n) + " Netze in " + String(millis() - start) + " ms\n");
   });
+#endif
   web.begin();
 }
 
@@ -2376,6 +2466,7 @@ static void startNetworkServices() {
     startWebServer();
     webStarted = true;
   }
+#ifndef GARAGE_ETH2RO
   if (!otaStarted) {
     ArduinoOTA.setHostname(settings::get().hostname.c_str());
     // Das Passwort aus den Einstellungen gilt auch für Firmware-Uploads im Heimnetz
@@ -2402,6 +2493,10 @@ static void startNetworkServices() {
     ArduinoOTA.begin();
     otaStarted = true;
   }
+#else
+  static bool mdnsStarted = false;
+  if (!mdnsStarted) mdnsStarted = MDNS.begin(settings::get().hostname.c_str());
+#endif
 }
 
 // ---------- Arduino ----------
@@ -2409,6 +2504,12 @@ static void startNetworkServices() {
 void setup() {
   Serial.begin(115200);
 
+#ifdef GARAGE_ETH2RO
+  if (ESP.getChipRevision() != 103) {
+    Serial.println("ETH-2RO E68 requires ESP32-P4 silicon v1.3");
+    for (;;) delay(1000);  // no display, relay or network setup on another revision
+  }
+#endif
   recordBoot();
   settings::load();
   timezones::use(*settings::get().timeZone);
@@ -2417,14 +2518,23 @@ void setup() {
   brightness = backlightBrightness.target(true, settings::get().brightnessPct);
   lastActivity = millis();
 
+#ifndef GARAGE_ETH2RO
   ui::begin(onModeSelected, openSettings, onSwipe, onBoostTapped, onVehicleTapped, onLimitSelected, onCo2Selected,
             onPhasesSelected, onPriceSelected, onPlanSelected);
+#else
+  ui::begin(nullptr, openSettings, onSwipe, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+#endif
   ui::onMessageTap(closeSettings);
   ui::onDecoAnswer(onDecoAnswer);
+#ifndef GARAGE_ETH2RO
   ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), tr("WLAN-Verbindung wird aufgebaut"));
+#else
+  ui::showMessage(ICON_SETTINGS, tr("Verbinde …"), "RJ45 / DHCP …");
+#endif
   lv_refr_now(nullptr);
   display::setBrightness(brightness);  // erst einschalten, wenn ein Bild im Speicher steht
 
+#ifndef GARAGE_ETH2RO
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // kein Modem-Sleep am Netzteil: verhindert verpasste Schlüsselwechsel im WLAN
   WiFi.setAutoReconnect(true);
@@ -2457,10 +2567,18 @@ void setup() {
     ui::showMessage(ICON_WIFI_OFF, tr("WLAN einrichten"), text);
   }
   evcc::begin(allowTouchDispatch);
+#else
+  eth2ro::begin(settings::get().hostname);
+  evcc::begin(nullptr);
+  ui::showMain();
+#endif
   showStartPage();
+#ifndef GARAGE_ETH2RO
   updater::begin();
+#endif
 }
 
+#ifndef GARAGE_ETH2RO
 // Stößt eine WLAN-Neuverbindung an, wenn AutoReconnect nach einer Trennung (z. B. Mesh-Steering,
 // abgelaufener DHCP-Lease oder kurzzeitig nicht bereiter Router) nicht gegriffen hat oder trotz
 // bestehender Funkverbindung dauerhaft keine Daten mehr von evcc kommen.
@@ -2523,23 +2641,39 @@ static void handleUpdates() {
   }
 }
 
+#endif
 void loop() {
   ui::updateTouchPin();
   lv_timer_handler();
+#ifndef GARAGE_ETH2RO
   wm.process();
   maintainWifi();
 
-  if (WiFi.status() == WL_CONNECTED) {
+#else
+  static uint32_t lastLink = 0;
+  const uint32_t link = eth2ro::link.snapshot();
+  if (lastLink != link) {
+    lastLink = link;
+    dirty = true;
+    updateState();  // invalidate displayed and web-visible samples before servicing LAN
+  }
+#endif
+  if (networkReady()) {
     startNetworkServices();
+#ifndef GARAGE_ETH2RO
     ArduinoOTA.handle();
+#endif
     web.handleClient();
   }
+#ifndef GARAGE_ETH2RO
   // Steht ein Neustart an (Update installiert, Firmware hochgeladen, Einstellungen gespeichert), beginnt
   // kein Update mehr: Es schriebe in den Platz, aus dem das Display gleich starten soll
   if (!restartAt) handleUpdates();
 
+#endif
   if (restartAt && (int32_t)(millis() - restartAt) > 0) restartNow();
 
+#ifndef GARAGE_ETH2RO
   if (portalActive && !wm.getConfigPortalActive()) {
     portalActive = false;
     lastActivity = millis();  // Das Portal kann länger offen gewesen sein als die Zeit bis zum Ausschalten
@@ -2548,6 +2682,7 @@ void loop() {
     ui::showMain();
   }
 
+#endif
   static uint32_t lastTick = 0;
   if (millis() - lastTick >= 20) {
     lastTick = millis();
