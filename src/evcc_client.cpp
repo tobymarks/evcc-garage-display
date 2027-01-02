@@ -289,16 +289,33 @@ static bool fetchSolar() {
     }
   }
 
-  // Viertelstundenwerte (W) zu Stundenwerten (Wh). Nur das alte API liefert Rohwerte.
-  char jq[416];
-  snprintf(jq, sizeof(jq),
-           "try (.forecast.solar as $s|(($s|type)==\"array\") as $new|"
-           "(if $new or (.solarAdjusted|not) then 1 else $s.scale//1 end) as $k|"
-           "[(if $new then $s else $s.timeseries end)[]|select(.[0]>=%lld and .[0]<%lld)]|group_by((.[0]-%lld)/3600|floor)|"
-           "map([((.[0][0]-%lld)/3600|floor),((map(.[1])|add)/4*$k)])) catch []",
-           (long long)dayStart, (long long)dayEnd, (long long)dayStart, (long long)dayStart);
+  // Neues API: W zwischen benachbarten Zeitpunkten linear integrieren wie evcc.
+  // Nur wiederkehrende 15/30/60-min-Abstände und lückenlos abgedeckte Stunden verwenden.
+  // An lokalen Stundengrenzen teilen, keine Randwerte fortschreiben. Altformat unverändert.
+  char jq[1024];
+  const int querySize = snprintf(jq, sizeof(jq),
+           "def bin: ./3600|floor;"
+           "try (%lld as $from|%lld as $to|.forecast.solar as $s|"
+           "if ($s|type)==\"array\" then "
+           "[$s[]|[.[0]-$from,.[1]]]|sort_by(.[0]) as $p|"
+           "if ([$p[][0]]|unique|length)!=($p|length) then [] else "
+           "[range(1;$p|length) as $i|[$p[$i-1],$p[$i]]"
+           "|select(all(.[][];type==\"number\"))|[.[0],.[1],(.[1][0]-.[0][0])]] as $pairs|"
+           "([$pairs[][2]]|group_by(.)|map(select(length>=2)|.[0])|first) as $step|"
+           "if ([900,1800,3600]|index($step))==null then [] else "
+           "[$pairs[]|select(.[2]==$step)|.[0] as [$a,$v]|.[1] as [$b,$w]|"
+           "range(($a|bin);(($b-1)|bin)+1) as $h|"
+           "select($h>=0 and $from+($h+1)*3600<=$to)|"
+           "([$a,$h*3600]|max) as $l|([$b,($h+1)*3600]|min) as $r|"
+           "[$h,$r-$l,($v+($w-$v)*($l+$r-2*$a)/(2*$step))*($r-$l)/3600]]|"
+           "group_by(.[0])|map(select((map(.[1])|add)==3600)|[.[0][0],(map(.[2])|add)]) end end "
+           "else (if .solarAdjusted then $s.scale//1 else 1 end) as $k|"
+           "[$s.timeseries[]|select(.[0]>=$from and .[0]<$to)]|group_by(.[0]-$from|bin)|"
+           "map([(.[0][0]-$from|bin),((map(.[1])|add)/4*$k)]) end) catch []",
+           (long long)dayStart, (long long)dayEnd);
   String body;
-  if (httpRequest(serverUrl + "/api/state?jq=" + urlEncode(jq), "GET", &body) == HTTP_CODE_OK) {
+  if (querySize > 0 && querySize < static_cast<int>(sizeof(jq)) &&
+      httpRequest(serverUrl + "/api/state?jq=" + urlEncode(jq), "GET", &body) == HTTP_CODE_OK) {
     JsonDocument doc;
     if (!deserializeJson(doc, body)) {
       JsonArray rows = doc["result"].is<JsonArray>() ? doc["result"].as<JsonArray>() : doc.as<JsonArray>();
