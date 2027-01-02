@@ -2,7 +2,7 @@
 """Compile the production OTA install, worker, scheduler and /update handler on host.
 
 Only transport, flash, manifest results, clock and UI/RTOS boundaries are faked.
-Run: python3 tests/update_download.py [success|missing]
+Run: python3 tests/update_download.py [success|missing|manifest-recheck|manifest-invalid]
 """
 import os
 from pathlib import Path
@@ -112,8 +112,18 @@ static struct {
 
 FIXTURES = r'''
 static void noteAttempt(bool readbackOk) { assert(readbackOk); ++triedCount; calls += "attempt "; }
+static bool manifestFails, manifestInvalid;
 static void check() {
   calls += "check ";
+  if (manifestFails) {
+    calls += "manifest-error ";
+    // The production non-200 branch is inserted here by the harness.
+    HTTPClient http;
+    http.GET();
+    const int code = -1;
+    MANIFEST_HTTP_ERROR
+  }
+  if (manifestInvalid) INVALID_MANIFEST_BODY
   std::strcpy(available, candidate);
   binUrl = "app.bin";
   binMd5 = checksum;
@@ -137,6 +147,42 @@ static void expectWire(const char* line) {
 int main(int argc, char** argv) {
   assert(argc == 2);
   missing = !strcmp(argv[1], "missing");
+  if (!strcmp(argv[1], "manifest-recheck") || !strcmp(argv[1], "manifest-invalid")) {
+    settings::options.autoUpdate = false;
+    web.checkArg = true;
+    updateRoute();
+    web.checkArg = false;
+    handleUpdates();
+    runJob();
+    handleUpdates();
+    assert(!updater::working() && *updater::availableVersion());
+
+    manifestInvalid = !strcmp(argv[1], "manifest-invalid");
+    manifestFails = !manifestInvalid;
+    calls.clear();
+    web.checkArg = web.installArg = true;
+    updateRoute();
+    web.checkArg = web.installArg = false;
+    handleUpdates();
+    runJob();
+    updateRoute();
+    const char* message = manifestInvalid ? "update.json unlesbar" : "Prüfung fehlgeschlagen (HTTP -1)";
+    assert(web.body == std::string("Firmware host\nAutomatische Updates: aus\nLetzte Prüfung: ") + message + "\n");
+    handleUpdates();
+    assert(!updater::working() && "failed recheck must not queue an install of the previous offer");
+    assert(!*updater::availableVersion() && !restartAt && !forceInstall);
+    assert(calls == (manifestInvalid ? "check " : "check manifest-error get close "));
+
+    // The failed manual request must not be carried over to a later successful check.
+    manifestFails = manifestInvalid = false;
+    now += UPDATE_CHECK_INTERVAL_MS;
+    handleUpdates();
+    runJob();
+    handleUpdates();
+    assert(*updater::availableVersion() && !updater::working() && !restartAt);
+    std::puts(argv[1]);
+    return 0;
+  }
   // Use the ordinary manual check/installation request, with a successful manifest check.
   web.checkArg = web.installArg = true;
   updateRoute();
@@ -183,11 +229,15 @@ def main():
     app = (ROOT / 'src/main.cpp').read_text()
     wire = between(app, 'guarded("/update", []() {', '  });')
     route = wire.replace('guarded("/update", []()', 'static void updateRoute()', 1) + '}\n'
+    check = between(updater, 'static void check()', 'static bool install()')
+    http_error = between(check, '  if (code != HTTP_CODE_OK)', '  JsonDocument doc;')
+    invalid_manifest = between(check, '  if (err || !*version', '  if (!strcmp(version, FW_VERSION))')
     source = '\n'.join([
         STUBS,
         header[header.index('namespace updater {'):],
         between(updater, 'enum class Job', 'static void clearAttempts()'),
-        FIXTURES,
+        FIXTURES.replace('MANIFEST_HTTP_ERROR', http_error).replace(
+            'INVALID_MANIFEST_BODY', '{' + invalid_manifest.split('{', 1)[1]),
         between(updater, 'static bool install()', 'void updater::begin()'),
         between(updater, 'updater::Event updater::loop(', 'void updater::confirm()'),
         'void updater::confirm() { confirmed = true; }',
@@ -205,7 +255,7 @@ def main():
             '-fsanitize=null', '-fno-sanitize-recover=null', '-I', str(ROOT / 'src'),
             src, '-o', exe,
         ], check=True)
-        for scenario in sys.argv[1:] or ('success', 'missing'):
+        for scenario in sys.argv[1:] or ('success', 'missing', 'manifest-recheck', 'manifest-invalid'):
             subprocess.run([exe, scenario], check=True)
 
 
