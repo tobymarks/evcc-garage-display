@@ -32,12 +32,11 @@ jobs:
           python3 tests/eth2ro_package.py
       - name: Install PlatformIO with the existing pioarduino CLI pin
         run: |
-          pip install 'platformio==6.1.19'
           python -m venv "$HOME/.platformio/penv"
           "$HOME/.platformio/penv/bin/pip" install 'pioarduino==6.2.0'
       - name: Build USB test firmware (ESP32-P4 ES, no serial access)
         shell: bash
-        run: pio run -e eth2ro_e68 2>&1 | tee "$RUNNER_TEMP/eth2ro-build.log"
+        run: '"$HOME/.platformio/penv/bin/pio" run -e eth2ro_e68 2>&1 | tee "$RUNNER_TEMP/eth2ro-build.log"'
       - name: Verify and package CI flash parts
         run: python3 scripts/package_eth2ro.py "$RUNNER_TEMP/eth2ro-build.log" "$RUNNER_TEMP/eth2ro-e68-usb"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
