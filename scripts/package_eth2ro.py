@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-REQUIRED = {'bootloader.bin', 'partitions.bin', 'firmware.bin'}
+REQUIRED = {'bootloader.bin', 'partitions.bin', 'boot_app0.bin', 'firmware.bin'}
 
 
 def flash_map(log):
@@ -32,10 +32,10 @@ def flash_map(log):
     return sorted(parts)
 
 
-def verify_factory(build, data, parts):
+def verify_factory(sources, data, parts):
     end = 0
     for offset, name in parts:
-        blob = (build / name).read_bytes()
+        blob = sources[name].read_bytes()
         if not blob or offset < end or data[offset:offset + len(blob)] != blob:
             raise ValueError(f'Factory image does not match {name} at {offset:#x}')
         if any(b != 255 for b in data[end:offset]):
@@ -52,8 +52,13 @@ def sha(path):
 def package(log, out):
     build = Path('.pio/build/eth2ro_e68')
     parts = flash_map(log.read_text())
+    sources = {name: build / name for _, name in parts}
+    # Arduino's builder adds this from the same framework package, even when
+    # the app partition table does not use OTA. Its address comes only from CI.
+    sources['boot_app0.bin'] = (Path.home() / '.platformio/packages/framework-arduinoespressif32'
+                               / 'tools/partitions/boot_app0.bin')
     factory = (build / 'firmware.factory.bin').read_bytes()
-    verify_factory(build, factory, parts)
+    verify_factory(sources, factory, parts)
     def git(*args):
         return subprocess.check_output(['git', *args], text=True).strip()
     commit = git('rev-parse', 'HEAD')
@@ -66,7 +71,7 @@ def package(log, out):
     images = []
     for offset, name in parts:
         file = out / name
-        shutil.copyfile(build / name, file)
+        shutil.copyfile(sources[name], file)
         images.append({'offset': hex(offset), 'file': name, 'size': file.stat().st_size, 'sha256': sha(file)})
     shutil.copyfile('docs/eth2ro-e68-usb.md', out / 'README.md')
     shutil.copyfile('LICENSE', out / 'LICENSE.txt')
