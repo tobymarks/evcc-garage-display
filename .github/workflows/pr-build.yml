@@ -67,6 +67,7 @@ jobs:
           "$build/screen-schedule"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/update_schedule.cpp -o "$build/update-schedule"
           "$build/update-schedule"
+          python3 tests/update_download.py
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/timezones.cpp src/timezones.cpp -o "$build/timezones"
           "$build/timezones"
           c++ -std=c++11 -Wall -Wextra -Werror -Isrc tests/solar_hours.cpp src/timezones.cpp -o "$build/solar-hours"
