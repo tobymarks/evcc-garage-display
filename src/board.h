@@ -1,5 +1,15 @@
 #pragma once
 
+#ifdef GARAGE_ETH2RO
+#define LCD_WIDTH 720
+#define LCD_HEIGHT 720
+#define PIN_LCD_BACKLIGHT 26
+#define LCD_BACKLIGHT_HZ 5000
+#define PIN_LCD_RESET 27
+#define PIN_TOUCH_SDA 7
+#define PIN_TOUCH_SCL 8
+#else
+
 // Guition ESP32-4848S040C: 4" IPS 480x480, ST7701S über 16-Bit-RGB, Touch GT911 (I²C)
 // Pins und Timings wie in Arduino_GFX (ESP32_4848S040_86BOX_GUITION) und der ESPHome-Gerätedoku.
 
@@ -31,3 +41,5 @@
 
 #define PIN_TOUCH_SDA 19
 #define PIN_TOUCH_SCL 45
+
+#endif

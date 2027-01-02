@@ -1,11 +1,18 @@
 #include "display.h"
 
 #include <WebServer.h>
+#ifdef GARAGE_ETH2RO
+#include <NetworkClient.h>
+#include "eth2ro.h"
+#else
 #include <WiFi.h>
+#endif
 #include <Wire.h>
 #include <esp_heap_caps.h>
 #include <esp_lcd_panel_ops.h>
+#ifndef GARAGE_ETH2RO
 #include <esp_lcd_panel_rgb.h>
+#endif
 #include <lvgl.h>
 
 #include "board.h"
@@ -24,6 +31,7 @@ static volatile bool wakeRequested = false;
 static bool swallowTouch = false;
 static uint32_t lastTouch = 0;
 
+#ifndef GARAGE_ETH2RO
 // ---------- ST7701S-Initialisierung (3-Draht-SPI, 9 Bit: D/C + 8 Datenbits) ----------
 
 static void spiWrite9(bool data, uint8_t value) {
@@ -136,6 +144,8 @@ static void initRgbPanel() {
   ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
 }
 
+#endif
+
 // ---------- Touch GT911 ----------
 
 static uint8_t touchAddr = 0;
@@ -162,7 +172,12 @@ static void gtWrite(uint16_t reg, uint8_t value) {
 }
 
 static void initTouch() {
+#ifdef GARAGE_ETH2RO
+  // Do not repurpose GPIO28 (RMII CRS_DV). This port probes both GT911 addresses.
+  Wire.begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, 100000);
+#else
   Wire.begin(PIN_TOUCH_SDA, PIN_TOUCH_SCL, 400000);
+#endif
   for (uint8_t addr : {0x5D, 0x14}) {
     Wire.beginTransmission(addr);
     if (Wire.endTransmission() == 0) {
@@ -311,8 +326,13 @@ void display::begin(uint8_t rot, uint32_t hz) {
   }
   ledcWrite(PIN_LCD_BACKLIGHT, 0);
 
+#ifdef GARAGE_ETH2RO
+  ledcOutputInvert(PIN_LCD_BACKLIGHT, true);
+  panel = eth2ro::panelBegin();
+#else
   initST7701();
   initRgbPanel();
+#endif
   initTouch();
 
   lv_init();
@@ -389,7 +409,12 @@ static void put32(uint8_t* p, uint32_t v) {
 
 void display::sendScreenshot(WebServer& server) {
   void* fb = nullptr;
-  if (esp_lcd_rgb_panel_get_frame_buffer(panel, 1, &fb) != ESP_OK || !fb) {
+#ifdef GARAGE_ETH2RO
+  const auto status = eth2ro::framebuffer(panel, &fb);
+#else
+  const auto status = esp_lcd_rgb_panel_get_frame_buffer(panel, 1, &fb);
+#endif
+  if (status != ESP_OK || !fb) {
     server.send(500, "text/plain", "kein Framebuffer\n");
     return;
   }
@@ -409,7 +434,11 @@ void display::sendScreenshot(WebServer& server) {
 
   server.setContentLength(sizeof(hdr) + rowBytes * h);
   server.send(200, "image/bmp", "");
+#ifdef GARAGE_ETH2RO
+  NetworkClient client = server.client();
+#else
   WiFiClient client = server.client();
+#endif
   client.write(hdr, sizeof(hdr));
 
   // Ausgabe in logischer Ausrichtung (so, wie man das Display ansieht), BMP von unten nach oben

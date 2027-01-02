@@ -193,7 +193,7 @@ def main():
         'void updater::confirm() { confirmed = true; }',
         updater[updater.index('void updater::installNow()'):],
         route,
-        between(app, 'static void handleUpdates() {', 'void loop() {'),
+        between(app, 'static void handleUpdates() {', '\n#endif\nvoid loop() {'),
         TEST,
     ])
     with tempfile.TemporaryDirectory(prefix='evcc-update-') as tmp:

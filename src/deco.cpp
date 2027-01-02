@@ -1,3 +1,4 @@
+#include "board.h"
 #include "deco.h"
 
 #include <math.h>
@@ -15,7 +16,7 @@
 
 namespace {
 
-constexpr int W = 480, H = 480;
+constexpr int W = LCD_WIDTH, H = LCD_HEIGHT;
 constexpr uint32_t TICK_MS = 40;  // 25 Bilder je Sekunde
 constexpr float TAU = 6.2831853f;
 // LVGL merkt sich je Bild 32 neu zu zeichnende Bereiche, darüber zeichnet es den ganzen Bildschirm.

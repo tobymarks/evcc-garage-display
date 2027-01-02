@@ -2,7 +2,12 @@
 
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#ifdef GARAGE_ETH2RO
+#include <NetworkClient.h>
+#include "eth2ro.h"
+#else
 #include <WiFi.h>
+#endif
 
 #include "circuit_json.h"
 #include "config.h"
@@ -17,7 +22,11 @@
 #include "timezones.h"
 
 static SemaphoreHandle_t lock;
+#ifdef GARAGE_ETH2RO
+static uint32_t dataLink;  // protected by lock
+#else
 static bool (*allowTouchDispatch)(uint32_t);
+#endif
 static uint8_t lpCount = 1;
 static uint8_t lpNumber[MAX_LOADPOINTS];  // Nummer in evcc, 1-basiert
 static EvccState shared[MAX_LOADPOINTS];
@@ -27,6 +36,7 @@ static uint32_t readVersion = 0;
 static EvccVehicles sharedVehicles;
 static EvccSolar sharedSolar;
 static circuit::List sharedCircuits;
+#ifndef GARAGE_ETH2RO
 struct Co2Request {
   double before;
   int value;
@@ -74,9 +84,12 @@ struct Payloads {
 static Slot slots[(int)Command::Count][MAX_LOADPOINTS];
 static Payloads payloads[MAX_LOADPOINTS];
 static uint32_t nextId = 0;
+#endif
 static TaskHandle_t taskHandle;
 
+#ifndef GARAGE_ETH2RO
 static String baseUrl[MAX_LOADPOINTS];
+#endif
 static String stateUrl;
 static String serverUrl;
 
@@ -96,19 +109,32 @@ static String urlEncode(const char* s) {
   return out;
 }
 
+#ifdef GARAGE_ETH2RO
+static int httpGet(const String& url, String* body) {
+  NetworkClient client;
+#else
 static int httpRequest(const String& url, const char* method, String* body) {
   WiFiClient client;
+#endif
   HTTPClient http;
   http.setConnectTimeout(2000);
   http.setTimeout(3000);
   if (!http.begin(client, url)) return -1;
+#ifndef GARAGE_ETH2RO
   const int code = !strcmp(method, "GET")    ? http.GET()
                    : !strcmp(method, "POST") ? http.POST((uint8_t*)nullptr, 0)
                                              : http.sendRequest(method);
+#else
+  const int code = http.GET();
+#endif
   if (body && code == HTTP_CODE_OK) *body = http.getString();
   http.end();
   return code;
 }
+
+#ifndef GARAGE_ETH2RO
+static int httpGet(const String& url, String* body) { return httpRequest(url, "GET", body); }
+#endif
 
 static ChargeMode deriveMode(const char* mode, const char* alwaysCharge) {
   if (!strcmp(mode, "off")) return ChargeMode::Off;
@@ -241,7 +267,12 @@ static void isoLocal(time_t t, char* buf, size_t len) {
 // Stundenwerte von heute für die Solarseite: Erzeugung und Prognose der vergangenen Stunden aus dem
 // Verlauf von evcc, die Prognose der kommenden Stunden aus der Solarprognose. false, wenn evcc den
 // Verlauf nicht kennt (ältere Version) oder die Uhrzeit noch fehlt.
+#ifdef GARAGE_ETH2RO
+static bool fetchSolar(uint32_t link) {
+  if (!eth2ro::link.accepts(link)) return false;
+#else
 static bool fetchSolar() {
+#endif
   const time_t now = time(nullptr);
   if (now < 1700000000) return false;
   time_t dayStart, dayEnd;
@@ -253,7 +284,11 @@ static bool fetchSolar() {
   static EvccSolar solar;  // static: der Stack des Tasks bleibt für HTTP und JSON frei
   solar = EvccSolar();
   {
+#ifndef GARAGE_ETH2RO
     WiFiClient client;
+#else
+    NetworkClient client;
+#endif
     HTTPClient http;
     http.setConnectTimeout(2000);
     http.setTimeout(3000);
@@ -296,7 +331,10 @@ static bool fetchSolar() {
            "map([((.[0][0]-%lld)/3600|floor),((map(.[1])|add)/4*$k)])) catch []",
            (long long)dayStart, (long long)dayEnd, (long long)dayStart, (long long)dayStart);
   String body;
-  if (httpRequest(serverUrl + "/api/state?jq=" + urlEncode(jq), "GET", &body) == HTTP_CODE_OK) {
+#ifdef GARAGE_ETH2RO
+  if (!eth2ro::link.accepts(link)) return false;
+#endif
+  if (httpGet(serverUrl + "/api/state?jq=" + urlEncode(jq), &body) == HTTP_CODE_OK) {
     JsonDocument doc;
     if (!deserializeJson(doc, body)) {
       JsonArray rows = doc["result"].is<JsonArray>() ? doc["result"].as<JsonArray>() : doc.as<JsonArray>();
@@ -316,6 +354,12 @@ static bool fetchSolar() {
   solar.valid = true;
 
   xSemaphoreTake(lock, portMAX_DELAY);
+#ifdef GARAGE_ETH2RO
+  if (dataLink != link || !eth2ro::link.accepts(link)) {
+    xSemaphoreGive(lock);
+    return false;
+  }
+#endif
   // Die Leistung je Anlage kommt mit jeder normalen Abfrage und bleibt stehen
   solar.plantTotal = sharedSolar.plantTotal;
   solar.plantCount = sharedSolar.plantCount;
@@ -328,10 +372,15 @@ static bool fetchSolar() {
   return true;
 }
 
+#ifdef GARAGE_ETH2RO
+static bool poll(uint32_t link) {
+  if (!eth2ro::link.accepts(link)) return false;
+#else
 static bool poll() {
+#endif
   const uint32_t started = millis();
   String body;
-  const int code = httpRequest(stateUrl, "GET", &body);
+  const int code = httpGet(stateUrl, &body);
   // Für die Diagnose mitzählen: Code, Dauer und ob die Antwort brauchbar war
   const auto record = [&](bool ok, const char* version) {
     const uint32_t duration = millis() - started;
@@ -355,6 +404,9 @@ static bool poll() {
                                                    : doc.as<JsonObject>();
   JsonArray lps = root["lps"];
   if (lps.isNull()) return record(false, nullptr);
+#ifdef GARAGE_ETH2RO
+  if (!eth2ro::link.accepts(link)) return record(false, nullptr);
+#endif
   record(true, root["ver"] | "");
 
   // static: nur dieser Task ruft poll() auf, und der Stack bleibt für HTTP und JSON frei
@@ -387,6 +439,14 @@ static bool poll() {
   }
 
   xSemaphoreTake(lock, portMAX_DELAY);
+#ifdef GARAGE_ETH2RO
+  if (!eth2ro::link.accepts(link)) {
+    xSemaphoreGive(lock);
+    return false;
+  }
+  if (dataLink != link) sharedSolar = EvccSolar();
+  dataLink = link;
+#endif
   for (uint8_t i = 0; i < lpCount; i++) shared[i] = all[i];
   sharedVehicles = vehicles;
   sharedCircuits = circuits;
@@ -400,6 +460,7 @@ static bool poll() {
   return true;
 }
 
+#ifndef GARAGE_ETH2RO
 // HTTP-Status der Antwort, negativ bei Netzwerkfehlern
 static int post(uint8_t index, const char* path) {
   const int code = httpRequest(baseUrl[index] + path, "POST", nullptr);
@@ -509,10 +570,16 @@ static bool setPlan(uint8_t index, const PlanRequest& request, uint32_t session)
   return code == HTTP_CODE_OK;
 }
 
+#endif
 static void task(void*) {
   uint32_t lastPoll = 0;
   uint32_t nextSolar = 0;  // 0 = beim nächsten Durchlauf
+#ifdef GARAGE_ETH2RO
+  uint32_t previous = 0;
+  bool fresh = false;
+#endif
   for (;;) {
+#ifndef GARAGE_ETH2RO
     for (int c = 0; c < (int)Command::Count; c++) {
       for (uint8_t i = 0; i < lpCount; i++) {
         const auto dispatch = [&](auto member, auto call) {
@@ -570,12 +637,33 @@ static void task(void*) {
     } else if (WiFi.status() == WL_CONNECTED && (nextSolar == 0 || (int32_t)(millis() - nextSolar) >= 0)) {
       nextSolar = (millis() + (fetchSolar() ? SOLAR_INTERVAL_MS : SOLAR_RETRY_MS)) | 1;
     }
+#else
+    const uint32_t link = eth2ro::link.snapshot();
+    if (previous != link) {
+      previous = link;
+      lastPoll = nextSolar = 0;
+      fresh = false;
+    }
+    if (eth2ro::Link::ready(link)) {
+      if (!lastPoll || millis() - lastPoll >= POLL_INTERVAL_MS) {
+        lastPoll = millis() | 1;
+        fresh = poll(link);
+      }
+      if (!settings::get().solarViews.enabled) nextSolar = 0;
+      else if (fresh && (!nextSolar || (int32_t)(millis() - nextSolar) >= 0))
+        nextSolar = (millis() + (fetchSolar(link) ? SOLAR_INTERVAL_MS : SOLAR_RETRY_MS)) | 1;
+    }
+#endif
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
 
 void evcc::begin(bool (*authorize)(uint32_t)) {
+#ifndef GARAGE_ETH2RO
   allowTouchDispatch = authorize;
+#else
+  (void)authorize;
+#endif
   const Settings& s = settings::get();
   const String server = "http://" + s.evccHost + ":" + String(s.evccPort);
   serverUrl = server;
@@ -585,7 +673,9 @@ void evcc::begin(bool (*authorize)(uint32_t)) {
   String lps;
   for (uint8_t i = 0; i < lpCount; i++) {
     lpNumber[i] = s.loadpoints[i];
+#ifndef GARAGE_ETH2RO
     baseUrl[i] = server + "/api/loadpoints/" + String(s.loadpoints[i]);
+#endif
     if (i) lps += ',';
     lps += s.loadpoints[i] - 1;
   }
@@ -626,7 +716,25 @@ uint8_t evcc::loadpointNumber(uint8_t index) { return index < lpCount ? lpNumber
 
 bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar, circuit::List& circuits) {
   xSemaphoreTake(lock, portMAX_DELAY);
+#ifdef GARAGE_ETH2RO
+  static uint32_t observedLink = 0;
+  const uint32_t snapshot = eth2ro::link.snapshot();
+  const bool epochChanged = observedLink != snapshot;
+  observedLink = snapshot;
+  if (!eth2ro::Link::ready(snapshot) || dataLink != snapshot) {
+    if (epochChanged) {
+      for (uint8_t i = 0; i < lpCount; ++i) out[i] = EvccState();
+      vehicles = EvccVehicles();
+      solar = EvccSolar();
+      circuits = circuit::List();
+    }
+    xSemaphoreGive(lock);
+    return epochChanged;
+  }
+  const bool changed = epochChanged || sharedVersion != readVersion;
+#else
   const bool changed = sharedVersion != readVersion;
+#endif
   if (changed) {
     for (uint8_t i = 0; i < lpCount; i++) out[i] = shared[i];
     vehicles = sharedVehicles;
@@ -638,6 +746,7 @@ bool evcc::latest(EvccState* out, EvccVehicles& vehicles, EvccSolar& solar, circ
   return changed;
 }
 
+#ifndef GARAGE_ETH2RO
 // Veröffentlicht Nutzdaten und Metadaten zusammen unter dem Lock.
 template <typename T>
 static uint32_t request(Command command, uint8_t index, uint32_t session, T Payloads::*member, const T& value) {
@@ -700,6 +809,7 @@ CommandStatus evcc::status(Command command, uint8_t index) {
   return done;
 }
 
+#endif
 uint32_t evcc::stackFree() { return taskHandle ? uxTaskGetStackHighWaterMark(taskHandle) : 0; }
 
 evcc::Diagnostics evcc::diagnostics() {
