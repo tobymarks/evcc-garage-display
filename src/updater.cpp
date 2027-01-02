@@ -125,6 +125,7 @@ static void check() {
   begin(http, client, UPDATE_BASE_URL "update.json");
   const int code = http.GET();
   if (code != HTTP_CODE_OK) {
+    available[0] = '\0';  // Ein früherer Treffer darf nach einer fehlgeschlagenen Prüfung nicht installiert werden.
     snprintf(lastResult, sizeof(lastResult), "Prüfung fehlgeschlagen (HTTP %d)", code);
     http.end();
     return;
@@ -134,6 +135,7 @@ static void check() {
   http.end();
   const char* version = doc["version"] | "";
   if (err || !*version || !doc["file"].is<const char*>()) {
+    available[0] = '\0';
     snprintf(lastResult, sizeof(lastResult), "update.json unlesbar");
     return;
   }
